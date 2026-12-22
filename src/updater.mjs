@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createReader } from "./limits.mjs";
@@ -38,7 +39,12 @@ export async function run(paths, base, log = console.log) {
   writeAtomic(paths.state, JSON.stringify({ ...readJson(paths.state), updater: token, pid: process.pid }));
   log(`Updating ${THEME_ID} from ${paths.caches}`);
   let failing = false;
-  while (readJson(paths.state)?.updater === token) {
+  // A state file that exists but cannot be read is being replaced, so it does not mean stop.
+  const owned = () => {
+    const state = readJson(paths.state);
+    return state ? state.updater === token : fs.existsSync(paths.state);
+  };
+  while (owned()) {
     try {
       publish();
       failing = false;
