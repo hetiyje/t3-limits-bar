@@ -75,3 +75,6 @@ npm test
 ## License
 
 [MIT](LICENSE)
+
+Provider icons use or are based on [Simple Icons](https://simpleicons.org) (CC0) and
+[Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub). Logos belong to their owners.

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { startupScript } from "../src/autostart.mjs";
+import { ICONS } from "../src/icons.mjs";
 import { createReader, toProvider } from "../src/limits.mjs";
 import { resolvePaths } from "../src/paths.mjs";
 import { appearances, duration, level, renderCss, str } from "../src/render.mjs";
@@ -123,4 +124,23 @@ test("the updater stops when its state file is taken away", { timeout: 8_000 }, 
 test("the startup script quotes paths and escapes percent signs", () => {
   const script = startupScript("C:\\Program Files\\node.exe", "C:\\100%\\cli.mjs", "C:\\a b");
   assert.ok(script.includes('"C:\\Program Files\\node.exe" "C:\\100%%\\cli.mjs" run --home "C:\\a b"'));
+});
+
+test("icons are safe to embed, and unknown providers get a letter", () => {
+  for (const [name, draw] of Object.entries(ICONS)) {
+    const markup = draw("#123456");
+    assert.doesNotMatch(markup, /["\n]|undefined|<(svg|text|image|style|script)/, name);
+    assert.ok(markup.length < 1_200, name);
+  }
+  const bar = (driver) => css([snapshot({ driver, displayName: "Zed" })]);
+  assert.match(bar("mystery"), />Z<\/text>/);
+  assert.match(bar("constructor"), />Z<\/text>/);
+  assert.doesNotMatch(bar("grok"), />Z<\/text>/);
+});
+
+test("ten providers with real icons fit T3 Code's CSS limit", () => {
+  const windows = ["Session", "Weekly", "Fable weekly"].map((label) => ({ label, usedPercent: 96, resetsAt: "2026-12-25T00:00:00Z" }));
+  const out = css(Object.keys(ICONS).map((driver) => snapshot({ driver, displayName: driver }, windows)));
+  const total = buildTheme(base, out).css.length;
+  assert.ok(total < 100_000, `${total}`);
 });

@@ -1,10 +1,12 @@
 // Turns provider limits into CSS. A theme cannot add elements, so the bar is body::after and the
 // details card is body::before. Each is one inline SVG: Chromium lays out mixed `content` as a
 // single line of text, which leaves no control over spacing.
+import { ICONS } from "./icons.mjs";
 import { CRITICAL_AT, WARN_AT, tightest } from "./limits.mjs";
 
 export const BAR_HEIGHT = 26;
 const MIN_WIDTH = 640;
+const MAX_WIDTH = 3840; // A wider full bar fits no common screen, and would waste T3 Code's CSS limit.
 const CHAR = 6.1; // Average advance at 11px. Only used to space slots, so it errs wide.
 const FONT = "Inter,'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif";
 const LEVEL_COLORS = {
@@ -43,22 +45,16 @@ function meter(x, y, width, height, percent, colors, used) {
 const warning = (x, y, color) =>
   `<g transform='translate(${x} ${y})'><path d='M5.5 .5 10.8 10H.2Z' fill='${color}'/><path d='M5.5 3.6v3M5.5 7.6v1.1' stroke='#fff' stroke-width='1.2'/></g>`;
 
-const RAYS = Array.from({ length: 10 }, (_, i) => {
-  const a = (i * Math.PI) / 5;
-  const at = (r) => `${(7 + r * Math.cos(a)).toFixed(1)} ${(7 + r * Math.sin(a)).toFixed(1)}`;
-  return `M${at(1.2)}L${at(6)}`;
-}).join("");
-
-function icon(x, y, { driver, name }, colors) {
-  const line = `fill='none' stroke='${colors.text}' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'`;
+/** Draws a logo in full once per image, then reuses it. Several accounts can share one provider. */
+function icon(x, y, { driver, name }, colors, drawn) {
+  const key = driver.endsWith("Agent") ? "burst" : driver;
+  if (drawn.has(key)) return `<use href='#${key}' x='${x}' y='${y}'/>`;
   const letter = /[\p{L}\p{N}]/u.exec(name)?.[0].toUpperCase() ?? "?";
-  const glyph =
-    {
-      burst: `<path d='${RAYS}' stroke='#d97757' stroke-width='1.5' stroke-linecap='round'/>`,
-      codex: `<rect x='1' y='1.5' width='12' height='11' rx='3' ${line}/><path d='m4 5 2 2-2 2M7.5 9H10' ${line}/>`,
-      cursor: `<path d='M7 1 12.2 4v6L7 13 1.8 10V4ZM1.8 4 7 7l5.2-3M7 7v6' ${line}/>`,
-    }[driver.endsWith("Agent") ? "burst" : driver] ??
-    `<rect width='14' height='14' rx='4' fill='#7c7c85'/><text x='7' y='10.4' text-anchor='middle' font-weight='700' font-size='9.5' fill='#fff'>${xml(letter)}</text>`;
+  if (Object.hasOwn(ICONS, key)) {
+    drawn.add(key);
+    return `<g transform='translate(${x} ${y})'><g id='${key}'>${ICONS[key](colors.text)}</g></g>`;
+  }
+  const glyph = `<rect width='14' height='14' rx='4' fill='#7c7c85'/><text x='7' y='10.4' text-anchor='middle' font-weight='700' font-size='9.5' fill='#fff'>${xml(letter)}</text>`;
   return `<g transform='translate(${x} ${y})'>${glyph}</g>`;
 }
 
@@ -76,6 +72,7 @@ const untilReset = (window, options) => (window.resetsAt === null ? "" : duratio
 
 /** Slots have fixed widths, so numbers do not shift as they tick. */
 function bar(providers, options, colors, compact) {
+  const drawn = new Set();
   let x = 12;
   let body = "";
   providers.forEach((provider, index) => {
@@ -83,7 +80,7 @@ function bar(providers, options, colors, compact) {
       body += `<path d='M${x} 7v11' stroke='${colors.muted}' stroke-opacity='.4'/>`;
       x += 12;
     }
-    body += icon(x, 5.5, provider, colors);
+    body += icon(x, 5.5, provider, colors, drawn);
     x += 21;
     for (const window of compact ? [tightest(provider)] : provider.windows) {
       const percent = shown(window, options);
@@ -117,6 +114,7 @@ const clock = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit"
 function card(providers, options, colors) {
   const width = 408;
   const word = options.showUsed ? "used" : "left";
+  const drawn = new Set();
   let y = 12;
   let body = "";
   providers.forEach((provider, index) => {
@@ -124,7 +122,7 @@ function card(providers, options, colors) {
       body += `<path d='M14 ${y + 0.5}H${width - 14}' stroke='${colors.border}'/>`;
       y += 12;
     }
-    body += icon(14, y, provider, colors);
+    body += icon(14, y, provider, colors, drawn);
     body +=
       `<text x='35' y='${y + 11}' font-size='12' font-weight='600' fill='${colors.text}'>${xml(clip(provider.name, 24))}` +
       `<tspan dx='7' font-size='11' font-weight='400' fill='${colors.muted}'>${xml(clip(provider.plan, 24))}</tspan></text>`;
@@ -182,6 +180,14 @@ export function renderCss(providers, options) {
   const alt = str(summary(providers, options));
   const fullLight = bar(providers, options, light, false);
   const fullDark = bar(providers, options, dark, false);
+  const full =
+    fullLight.width > MAX_WIDTH
+      ? ""
+      : `@media (min-width: ${Math.max(MIN_WIDTH, fullLight.width)}px) {
+body::after { content: ${fullLight.css} / ${alt}; }
+.dark body::after { content: ${fullDark.css} / ${alt}; }
+}
+`;
   // A new keyframes name restarts the timer on each update. If the updater stops, the bar fades.
   const stale = `t3-limits-stale-${options.revision ?? 0}`;
   return `@media (min-width: ${MIN_WIDTH}px) {
@@ -204,9 +210,5 @@ body::before {
 body:hover:not(:has(> :hover))::before { display: block; }
 @keyframes ${stale} { to { opacity: .4; } }
 }
-@media (min-width: ${Math.max(MIN_WIDTH, fullLight.width)}px) {
-body::after { content: ${fullLight.css} / ${alt}; }
-.dark body::after { content: ${fullDark.css} / ${alt}; }
-}
-`;
+${full}`;
 }
