@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { startupScript } from "../src/autostart.mjs";
+import { createReader, toProvider } from "../src/limits.mjs";
+import { resolvePaths } from "../src/paths.mjs";
+import { appearances, duration, level, renderCss, str } from "../src/render.mjs";
+import { buildTheme } from "../src/theme.mjs";
+import { createPublisher, run } from "../src/updater.mjs";
+
+const NOW = Date.parse("2026-12-22T18:00:00Z");
+const base = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../src/stock-theme.json"), "utf8"));
+const colors = appearances(base);
+const snapshot = (over = {}, windows = [{ label: "Session", usedPercent: 4, resetsAt: "2026-12-22T20:48:30Z" }]) => ({
+  instanceId: "codex",
+  driver: "codex",
+  displayName: "Codex",
+  enabled: true,
+  auth: { label: "ChatGPT Plus Subscription", email: "person@example.com" },
+  usageLimits: { checkedAt: "2026-12-22T17:59:00Z", windows },
+  ...over,
+});
+const css = (list, over) => renderCss(list.map(toProvider), { showUsed: false, now: NOW, colors, ...over });
+function tempHome(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "t3-limits-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(home, "caches"));
+  return resolvePaths(home);
+}
+
+test("skips providers that are disabled or report no windows", () => {
+  assert.equal(toProvider(snapshot({ enabled: false })), null);
+  assert.equal(toProvider(snapshot({}, [])), null);
+  assert.equal(toProvider(snapshot({ usageLimits: undefined })), null);
+  assert.equal(toProvider(null), null);
+});
+
+test("clamps percentages and tolerates missing resets", () => {
+  const p = toProvider(snapshot({}, [{ label: "A", usedPercent: 140 }, { label: "B", usedPercent: "x" }]));
+  assert.deepEqual(p.windows, [{ label: "A", used: 100, resetsAt: null }]);
+  assert.equal(p.plan, "ChatGPT Plus");
+});
+
+test("puts the tightest provider first and keeps the last good value of a half-written file", (t) => {
+  const { caches } = tempHome(t);
+  const write = (name, text) => fs.writeFileSync(path.join(caches, name), text);
+  write("codex.json", JSON.stringify(snapshot()));
+  write("cursor.json", JSON.stringify(snapshot({ displayName: "Cursor" }, [{ label: "Weekly", usedPercent: 90 }])));
+  const read = createReader(caches);
+  assert.deepEqual(read().map((p) => p.name), ["Cursor", "Codex"]);
+  write("codex.json", '{"enabled": tr');
+  assert.deepEqual(read().map((p) => p.name), ["Cursor", "Codex"]);
+  fs.rmSync(path.join(caches, "codex.json"));
+  assert.deepEqual(read().map((p) => p.name), ["Cursor"]);
+});
+
+test("formats reset times", () => {
+  assert.equal(duration(-5), "now");
+  assert.equal(duration(20_000), "1m");
+  assert.equal(duration(168 * 60_000), "2h 48m");
+  assert.equal(duration((4 * 24 + 6) * 3_600_000), "4d 6h");
+});
+
+test("warns at 80 and turns critical at 95", () => {
+  assert.deepEqual([79.9, 80, 94.9, 95].map(level), ["ok", "warn", "warn", "critical"]);
+});
+
+test("follows the used or remaining setting", () => {
+  assert.match(css([snapshot()]), /Session 96% left/);
+  assert.match(css([snapshot()], { showUsed: true }), /Session 4% used/);
+});
+
+test("never publishes the account email", () => {
+  assert.ok(!css([snapshot()]).includes("example.com"));
+});
+
+test("provider names cannot break out of the CSS or the SVG", () => {
+  const evil = `"; } body { display:none } </svg><script>'\\`;
+  const out = css([snapshot({ displayName: evil })]);
+  assert.ok(!out.includes("display:none }"));
+  assert.ok(!out.includes("<script>"));
+  assert.equal(str('a"b\\'), '"a\\22 b\\5c "');
+  for (const [, uri] of out.matchAll(/url\("([^"]*)"\)/g)) assert.doesNotThrow(() => decodeURIComponent(uri));
+});
+
+test("loads nothing remote and fits T3 Code's CSS limit with many providers", () => {
+  const windows = ["Session", "Weekly", "Fable weekly"].map((label) => ({ label, usedPercent: 96, resetsAt: "2026-12-25T00:00:00Z" }));
+  const out = css(Array.from({ length: 8 }, (_, i) => snapshot({ displayName: `Provider ${i}` }, windows)));
+  for (const [, target] of out.matchAll(/url\("?([^"]{5})/g)) assert.equal(target, "data:");
+  assert.ok(buildTheme(base, out).css.length < 100_000, `${out.length}`);
+});
+
+test("keeps the base theme's own CSS and colours", () => {
+  const theme = buildTheme({ ...base, css: ".mine{}" }, "body{}");
+  assert.equal(theme.css, ".mine{}\nbody{}");
+  assert.deepEqual(theme.colors, base.colors);
+});
+
+test("publishes on change or each minute, not every tick", (t) => {
+  const paths = tempHome(t);
+  const file = path.join(paths.caches, "codex.json");
+  fs.writeFileSync(file, JSON.stringify(snapshot()));
+  const publish = createPublisher(paths, base);
+  assert.equal(publish(NOW), true);
+  assert.equal(publish(NOW + 2_000), false);
+  fs.writeFileSync(file, JSON.stringify(snapshot({}, [{ label: "Session", usedPercent: 55 }])));
+  assert.equal(publish(NOW + 4_000), true);
+  assert.equal(publish(NOW + 6_000), false);
+  assert.equal(publish(NOW + 64_000), true);
+  assert.deepEqual(fs.readdirSync(paths.themes), ["limits-bar.json"]);
+});
+
+test("the updater stops when its state file is taken away", { timeout: 8_000 }, async (t) => {
+  const paths = tempHome(t);
+  fs.writeFileSync(path.join(paths.caches, "codex.json"), JSON.stringify(snapshot()));
+  const done = run(paths, base, () => {});
+  fs.writeFileSync(paths.state, "{}");
+  await done;
+});
+
+test("the startup script quotes paths and escapes percent signs", () => {
+  const script = startupScript("C:\\Program Files\\node.exe", "C:\\100%\\cli.mjs", "C:\\a b");
+  assert.ok(script.includes('"C:\\Program Files\\node.exe" "C:\\100%%\\cli.mjs" run --home "C:\\a b"'));
+});
