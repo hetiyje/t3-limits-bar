@@ -2,6 +2,7 @@
   "name": "t3-limits-bar",
   "version": "0.1.0",
   "description": "Provider usage limits in a status bar for T3 Code",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "bin": { "t3-limits-bar": "src/cli.mjs" },

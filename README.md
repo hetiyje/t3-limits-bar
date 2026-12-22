@@ -71,3 +71,7 @@ No app files are changed, so T3 Code updates do not remove it.
 ```sh
 npm test
 ```
+
+## License
+
+[MIT](LICENSE)
