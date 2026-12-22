@@ -1,14 +1,14 @@
 // Starts the updater at Windows sign-in with one file in the user's Startup folder.
 import fs from "node:fs";
 import path from "node:path";
+import { headlessCommand } from "./launch.mjs";
 
 export const startupFile = (appData = process.env.APPDATA ?? "") =>
   path.join(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "t3-limits-bar.cmd");
 
 export function startupScript(node, cli, home) {
-  const quote = (value) => `"${value.replaceAll("%", "%%")}"`;
-  // conhost --headless keeps the updater from holding a console window open.
-  return `@echo off\r\nchcp 65001 >nul\r\nstart "" conhost.exe --headless ${[node, cli].map(quote).join(" ")} run --home ${quote(home)}\r\nexit\r\n`;
+  const command = headlessCommand(node, cli, home).replaceAll("%", "%%");
+  return `@echo off\r\nchcp 65001 >nul\r\nstart "" ${command}\r\nexit\r\n`;
 }
 
 export function enableAutostart(cli, home) {

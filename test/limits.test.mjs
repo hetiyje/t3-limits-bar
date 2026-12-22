@@ -3,8 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { startupScript } from "../src/autostart.mjs";
 import { ICONS } from "../src/icons.mjs";
+import { headlessCommand, startOutside } from "../src/launch.mjs";
 import { createReader, toProvider } from "../src/limits.mjs";
 import { resolvePaths } from "../src/paths.mjs";
 import { appearances, duration, level, renderCss, str } from "../src/render.mjs";
@@ -143,4 +145,28 @@ test("ten providers with real icons fit T3 Code's CSS limit", () => {
   const out = css(Object.keys(ICONS).map((driver) => snapshot({ driver, displayName: driver }, windows)));
   const total = buildTheme(base, out).css.length;
   assert.ok(total < 100_000, `${total}`);
+});
+
+test("starts the updater through Windows, whatever the folder is called", { skip: process.platform !== "win32" }, async (t) => {
+  const { home } = tempHome(t);
+  const paths = resolvePaths(path.join(home, "it's 100% & Иван"));
+  fs.mkdirSync(paths.caches, { recursive: true });
+  fs.writeFileSync(path.join(paths.caches, "codex.json"), JSON.stringify(snapshot()));
+  assert.equal(startOutside(headlessCommand(process.execPath, path.join(import.meta.dirname, "../src/cli.mjs"), paths.home)), true);
+  const until = async (done) => {
+    for (let i = 0; i < 100 && !done(); i++) await sleep(100);
+    return done();
+  };
+  assert.ok(await until(() => fs.existsSync(path.join(paths.themes, "limits-bar.json"))), "the updater published");
+  const { pid } = JSON.parse(fs.readFileSync(paths.state, "utf8"));
+  // Without its state file the updater stops. Wait for that, so it cannot write into a deleted folder.
+  fs.rmSync(paths.state);
+  const running = () => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  assert.ok(await until(() => !running()), "the updater stopped");
 });

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { disableAutostart, enableAutostart } from "./autostart.mjs";
+import { startUpdater } from "./launch.mjs";
 import { createReader } from "./limits.mjs";
 import { readJson, resolvePaths } from "./paths.mjs";
 import { duration } from "./render.mjs";
@@ -58,11 +59,7 @@ const commands = {
     writeAtomic(paths.state, JSON.stringify({ previous, base: values.base ? path.resolve(values.base) : state.base }));
     createPublisher(paths, base)();
     selectTheme(THEME_ID);
-    spawn(process.execPath, [import.meta.filename, "run", "--home", paths.home], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    }).unref();
+    startUpdater(process.execPath, import.meta.filename, paths.home);
     console.log("Limits bar is on. Hover it for details. Turn it off with: t3-limits-bar off");
   },
   autostart() {
