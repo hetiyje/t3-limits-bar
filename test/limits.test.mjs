@@ -8,8 +8,9 @@ import { startupScript } from "../src/autostart.mjs";
 import { ICONS } from "../src/icons.mjs";
 import { headlessCommand, startOutside } from "../src/launch.mjs";
 import { createReader, toProvider } from "../src/limits.mjs";
-import { resolvePaths } from "../src/paths.mjs";
+import { readJson, resolvePaths } from "../src/paths.mjs";
 import { appearances, duration, level, renderCss, str } from "../src/render.mjs";
+import { applySidebar } from "../src/sidebar.mjs";
 import { buildTheme } from "../src/theme.mjs";
 import { createPublisher, run } from "../src/updater.mjs";
 
@@ -169,4 +170,27 @@ test("starts the updater through Windows, whatever the folder is called", { skip
     }
   };
   assert.ok(await until(() => !running()), "the updater stopped");
+});
+
+test("the sidebar command changes only the sidebar settings", (t) => {
+  const { clientSettings: file } = tempHome(t);
+  const apply = (before) => {
+    if (before) fs.writeFileSync(file, JSON.stringify(before));
+    applySidebar(file, new Date(NOW));
+    return readJson(file);
+  };
+  const sidebar = apply();
+  assert.equal(sidebar.boringSidebarEnabled, true);
+  assert.equal(sidebar.sidebarRowLayoutSetAt, "2026-12-22T18:00:00.000Z");
+  const own = { fontSizeInterface: 16, favorites: [{ model: "a" }] };
+  assert.deepEqual(apply({ ...own, boringSidebarEnabled: false, sidebarRowLayout: { top: ["time"] } }), { ...own, ...sidebar });
+  assert.deepEqual(apply({ settings: own }), { settings: { ...own, ...sidebar } });
+});
+
+test("a settings file that cannot be read is left alone", (t) => {
+  const { clientSettings: file } = tempHome(t);
+  applySidebar(file);
+  fs.writeFileSync(file, "{ broken");
+  assert.throws(() => applySidebar(file), /Nothing was changed/);
+  assert.equal(fs.readFileSync(file, "utf8"), "{ broken");
 });

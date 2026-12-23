@@ -3,6 +3,7 @@
 # t3-limits-bar
 
 Your AI provider limits in a status bar at the bottom of T3 Code, like the one in [Orca](https://orca.dev/).
+It can also set up a [compact sidebar](#sidebar).
 
 ![Status bar with the details card open, showing sample data](assets/bar-dark.png)
 
@@ -35,6 +36,7 @@ t3-limits-bar on         # show the bar until the next restart
 t3-limits-bar autostart  # show it now and after every Windows sign-in
 t3-limits-bar off        # hide it, restore your previous theme, undo autostart
 t3-limits-bar status     # print the limits in the terminal
+t3-limits-bar sidebar    # set up the compact sidebar
 ```
 
 To drop a provider from the bar, turn it off in T3 Code under **Settings → Providers**.
@@ -43,6 +45,29 @@ To drop a provider from the bar, turn it off in T3 Code under **Settings → Pro
 It is Windows only. `on` is untested on macOS and Linux.
 
 If the updater stops, the bar fades after five minutes so old numbers do not look current.
+
+## Sidebar
+
+Optional. Groups threads by project, one short row each, with the provider's logo:
+
+```powershell
+t3-limits-bar sidebar
+```
+
+Then press `Ctrl+R` in T3 Code. Do it before you change any T3 Code setting, because saving one brings the old
+sidebar back. If that happens, run the command again.
+
+To set up a new PC with the bar and the sidebar together:
+
+```powershell
+npm install -g github:hetiyje/t3-limits-bar; t3-limits-bar autostart; t3-limits-bar sidebar
+```
+
+This sets T3 Code's own sidebar options in `~/.t3/userdata/client-settings.json` and keeps everything else in that
+file. It applies to the desktop app on that PC, not to browsers or phones.
+
+To undo it, turn off **Boring sidebar** in **Settings → Labs** and reset **Sidebar thread rows** in
+**Settings → Appearance**. `t3-limits-bar off` leaves the sidebar alone.
 
 ## How it works
 

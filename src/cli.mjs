@@ -8,6 +8,7 @@ import { startUpdater } from "./launch.mjs";
 import { createReader } from "./limits.mjs";
 import { readJson, resolvePaths } from "./paths.mjs";
 import { duration } from "./render.mjs";
+import { applySidebar } from "./sidebar.mjs";
 import { THEME_ID, writeAtomic } from "./theme.mjs";
 import { createPublisher, run } from "./updater.mjs";
 
@@ -16,6 +17,7 @@ const USAGE = `t3-limits-bar <command>
   on       Show the bar: publish the theme, select it, start the updater
   off      Hide the bar: restore your previous theme, stop the updater, undo autostart
   autostart  Show the bar now and after every Windows sign-in
+  sidebar  Group threads by project, one short row each, with provider logos
   run      Run the updater in this terminal
   status   Print the limits the bar would show
 
@@ -40,8 +42,12 @@ function loadBase() {
 /** The CLI has no id for the stock look. Clearing the default and removing our file falls back to it. */
 const STOCK = "t3-code";
 
-function selectTheme(id) {
+function requireT3() {
   if (!fs.existsSync(paths.t3)) throw new Error(`${paths.t3} is missing. Open T3 Code once to create it.`);
+}
+
+function selectTheme(id) {
+  requireT3();
   const args = [...(id === STOCK ? ["theme", "clear"] : ["theme", "set", id]), "--base-dir", paths.home];
   // .cmd files need a shell. Every argument is quoted, and ids are checked before they get here.
   const result =
@@ -75,6 +81,11 @@ const commands = {
     fs.rmSync(paths.state, { force: true });
     fs.rmSync(path.join(paths.themes, `${THEME_ID}.json`), { force: true });
     console.log(`Limits bar is off. ${previous === STOCK ? "Stock theme" : `Theme "${previous}"`} restored.`);
+  },
+  sidebar() {
+    requireT3();
+    applySidebar(paths.clientSettings);
+    console.log("Sidebar is set. Press Ctrl+R in T3 Code to load it.");
   },
   run: () => run(paths, loadBase()),
   status() {

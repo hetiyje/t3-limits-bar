@@ -1,7 +1,7 @@
 {
   "name": "t3-limits-bar",
   "version": "0.1.0",
-  "description": "Provider usage limits in a status bar for T3 Code",
+  "description": "Provider usage limits in a status bar for T3 Code, plus a compact sidebar",
   "license": "MIT",
   "type": "module",
   "private": true,
@@ -11,6 +11,7 @@
     "on": "node src/cli.mjs on",
     "autostart": "node src/cli.mjs autostart",
     "off": "node src/cli.mjs off",
+    "sidebar": "node src/cli.mjs sidebar",
     "status": "node src/cli.mjs status",
     "test": "node --test"
   }
