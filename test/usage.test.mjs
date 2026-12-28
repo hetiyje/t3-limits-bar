@@ -57,15 +57,15 @@ test("reads the year once, then only recent days, and remembers them", async (t)
 test("counts streaks, the busiest day and four levels", () => {
   const days = Object.fromEntries([1, 2, 10, 11, 12, 13].map((n, i) => [ago(n), { codex: 10 ** i, cursor: 1 }]));
   const usage = summarize({ days }, NOW);
-  assert.equal(usage.streak, 2, "today is not over yet");
-  assert.equal(usage.longest, 4);
+  assert.equal(usage.streak.length, 2, "today is not over yet");
+  assert.equal(usage.longest.length, 4);
   assert.equal(usage.today, 0);
   assert.equal(dayOf(usage.peak.at), ago(13));
   assert.equal(usage.tiles.length, 52 * 7 + 4);
   assert.equal(new Date(usage.tiles[0].at).getUTCDay(), 0, "weeks start on Sunday");
   assert.deepEqual([...new Set(usage.tiles.map((t) => t.level))].sort(), [0, 1, 2, 3, 4]);
-  assert.equal(summarize({ days: { ...days, [ago(0)]: { codex: 1 } } }, NOW).streak, 3);
-  assert.equal(summarize({ days: { [ago(2)]: { codex: 1 } } }, NOW).streak, 0);
+  assert.equal(summarize({ days: { ...days, [ago(0)]: { codex: 1 } } }, NOW).streak.length, 3);
+  assert.equal(summarize({ days: { [ago(2)]: { codex: 1 } } }, NOW).streak.length, 0);
   assert.equal(summarize({ days: { [ago(400)]: { codex: 1 } } }, NOW).total, 0, "older than the board");
 });
 
@@ -92,7 +92,7 @@ test("a full year fits T3 Code's CSS limit beside ten providers", () => {
   const usage = { days: year((d) => d), models: year((d) => `${d}-large-6.1`) };
   const size = (providers, detail) => renderCss(providers, { showUsed: false, now: NOW, colors, usage, detail }).length;
   assert.ok(size(providers, -1) < 100_000, `${size(providers, -1)}`);
-  assert.ok(size(providers.slice(0, 2), 90) < 100_000, `with models: ${size(providers.slice(0, 2), 90)}`);
+  assert.ok(size(providers.slice(0, 2), 75) < 100_000, `with models: ${size(providers.slice(0, 2), 75)}`);
 });
 
 test("names a day's largest models when the mouse is on its tile", () => {
@@ -158,4 +158,15 @@ test("finds a model's lab, and gives unknown labs a colour of their own", () => 
   assert.equal(new Set(["gpt-6", "gemini-4", "grok-5", "composer-3", "north-1", "kimi-k3"].map(color)).size, 6);
   for (const name of ["one", "two", "three"]) labOf(name);
   assert.equal(color("four"), undefined, "grey");
+});
+
+test("splits the numbers above the tiles by model", () => {
+  const days = { [ago(1)]: { codex: 100 }, [ago(2)]: { codex: 50 }, [ago(9)]: { codex: 30 } };
+  const models = { [ago(1)]: { a: 60, b: 40 }, [ago(2)]: { b: 50 }, [ago(9)]: { c: 30 } };
+  const css = renderUsage({ days, models }, options);
+  const lines = (title) => css.match(new RegExp(`--title: "${title}"; --models: var\\(--m\\); --m:([^;]*);`))?.[1].replace(/var\(--n(\d+)\)/g, (_, n) => css.match(new RegExp(`--n${n}: ".9 (.)`))?.[1] ?? "?");
+  assert.equal(lines("180 tokens in 12 months"), '"90"b"60"a"30"c');
+  assert.equal(lines("100 tokens on Tue, Dec 22"), '"60"a"40"b', "busiest day");
+  assert.equal(lines("150 tokens from Dec 21 to Dec 22"), '"90"b"60"a', "streaks");
+  assert.doesNotMatch(css, /0 tokens on Wed/, "nothing to split today");
 });

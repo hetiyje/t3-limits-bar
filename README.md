@@ -60,6 +60,7 @@ contribution graph, with your busiest day and streaks. Hover a tile for that day
 - Hovering a tile splits that day into its five largest models and "other". Each lab has the colour it has on
   [Artificial Analysis](https://artificialanalysis.ai), and its models are shades of it. With heavy use every day there
   is less room in the theme, so the oldest days show only their total.
+- Hover one of the numbers at the top for the same split over the whole year, today, the busiest day or a streak.
 - Days saved by an older version of the add-on, whose logs are gone, show the provider instead of the models.
 - Colours compare your active days with each other: each of the four shades covers about a quarter of them.
 - Days are UTC, because that is how T3 Code's usage command counts them.

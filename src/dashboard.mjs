@@ -9,6 +9,7 @@ const MIN_WIDTH = 720;
 const PITCH = 12;
 const LEFT = 46;
 const TOP = 80;
+const STAT_WIDTH = 136;
 const PAD = 14;
 const WIDTH = LEFT + WEEKS * PITCH + PAD;
 /** From the last row of tiles to the end of the board, for the legend and the providers. */
@@ -26,27 +27,29 @@ const nameOf = (id) => NAMES.get(id) ?? id.charAt(0).toUpperCase() + id.slice(1)
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
 const month = new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" });
 const date = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" });
+const weekday = new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 const plural = (n) => `${n} day${n === 1 ? "" : "s"}`;
 
-/** Totals, streaks and tiles for the last 53 weeks. */
+/** Totals, streaks (as lists of their days) and tiles for the last 53 weeks. */
 export function summarize({ days = {}, models = {} }, now) {
   const today = Date.parse(dayOf(now));
   const start = today - (new Date(today).getUTCDay() + (WEEKS - 1) * 7) * DAY_MS;
   const tiles = [];
   const providers = new Map();
-  let streak = 0;
-  let longest = 0;
+  let streak = [];
+  let longest = [];
   for (let at = start; at <= today; at += DAY_MS) {
     let tokens = 0;
     for (const [provider, n] of Object.entries(days[dayOf(at)] ?? {})) {
       tokens += n;
       providers.set(provider, (providers.get(provider) ?? 0) + n);
     }
-    // A day that has only just started does not end a streak.
-    if (tokens > 0) longest = Math.max(longest, ++streak);
-    else if (at < today) streak = 0;
     // Days saved before models were kept still know their providers.
     tiles.push({ at, tokens, models: models[dayOf(at)] ?? Object.fromEntries(Object.entries(days[dayOf(at)] ?? {}).map(([id, n]) => [nameOf(id), n])) });
+    if (tokens > 0) {
+      streak = [...streak, tiles.at(-1)];
+      if (streak.length > longest.length) longest = streak;
+    } else if (at < today) streak = []; // A day that has only just started does not end one.
   }
   // Four equal groups of active days, so one huge day does not make every other day look empty.
   const active = tiles.map((t) => t.tokens).filter(Boolean).sort((a, b) => a - b);
@@ -80,11 +83,11 @@ function board(usage, colors, ramp, drivers) {
     [compact.format(usage.total), "tokens in 12 months"],
     [compact.format(usage.today), "today"],
     [compact.format(usage.peak.tokens), `busiest day, ${date.format(usage.peak.at)}`],
-    [plural(usage.streak), "current streak"],
-    [plural(usage.longest), "longest streak"],
+    [plural(usage.streak.length), "current streak"],
+    [plural(usage.longest.length), "longest streak"],
   ];
   stats.forEach(([value, label], i) => {
-    const x = 16 + i * 136;
+    const x = 16 + i * STAT_WIDTH;
     body += text(x, 28, value, colors.text, "font-size='16' font-weight='600'") + text(x, 45, label, colors.muted);
   });
 
@@ -143,10 +146,21 @@ export function renderUsage(saved, { now, colors: { light, dark }, height, stale
   const usage = summarize(saved, now);
   if (usage.total === 0) return "";
   const alt = str(
-    `Usage: ${compact.format(usage.today)} tokens today, ${compact.format(usage.total)} in 12 months, ${plural(usage.streak)} in a row`,
+    `Usage: ${compact.format(usage.today)} tokens today, ${compact.format(usage.total)} in 12 months, ${plural(usage.streak.length)} in a row`,
   );
+  const on = ({ at }) => `on ${weekday.format(at)}`;
+  const during = (days) => (days.length > 1 ? `from ${date.format(days[0].at)} to ${date.format(days.at(-1).at)}` : days.map(on).join());
+  // In the order of the numbers on the board.
+  const stats = [
+    { days: usage.tiles, when: "in 12 months" },
+    { days: usage.tiles.slice(-1), when: on(usage.tiles.at(-1)) },
+    { days: [usage.peak], when: on(usage.peak) },
+    { days: usage.streak, when: during(usage.streak) },
+    { days: usage.longest, when: during(usage.longest) },
+  ];
+  const boxes = stats.map((_, i) => ({ x: 16 - 8 + i * STAT_WIDTH - (LEFT - 1), y: 9 - (TOP - 1), width: STAT_WIDTH - 8, height: 44 }));
   // One pixel for the board's border, and one because a tile is two pixels smaller than its cell.
-  const hover = detail < 0 ? "" : renderHover(usage.tiles, { pitch: PITCH, right: 8 + 1 + PAD + 1, bottom: height + FOOT + 1, recent: detail, compact });
+  const hover = detail < 0 ? "" : renderHover(usage.tiles, stats, { pitch: PITCH, right: 8 + 1 + PAD + 1, bottom: height + FOOT + 1, recent: detail, compact, boxes });
   return `@media (min-width: ${MIN_WIDTH}px) {
 html::after, html::before { position: fixed; right: 0; box-sizing: border-box; line-height: 0; user-select: none; cursor: default; border: 0 solid var(--border); }
 html::after {
