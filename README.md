@@ -57,8 +57,9 @@ contribution graph, with your busiest day and streaks. Hover a tile for that day
 ![Usage board with one tile per day and a day's models, showing sample data](assets/usage-dark.png)
 
 - Tokens include cached input, as on T3 Code's own Usage page.
-- A tile names up to five models and adds up the rest. With many providers and a full year there is less room in the
-  theme, so it names fewer.
+- Hovering a tile splits that day into its five largest models and "other". Each lab has the colour it has on
+  [Artificial Analysis](https://artificialanalysis.ai), and its models are shades of it. With heavy use every day there
+  is less room in the theme, so the oldest days show only their total.
 - Days saved by an older version of the add-on, whose logs are gone, show the provider instead of the models.
 - Colours compare your active days with each other: each of the four shades covers about a quarter of them.
 - Days are UTC, because that is how T3 Code's usage command counts them.

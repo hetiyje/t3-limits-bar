@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { renderUsage, summarize } from "../src/dashboard.mjs";
+import { split, widths } from "../src/hover.mjs";
+import { labFinder } from "../src/labs.mjs";
 import { ICONS } from "../src/icons.mjs";
 import { toProvider } from "../src/limits.mjs";
 import { resolvePaths } from "../src/paths.mjs";
@@ -90,21 +92,21 @@ test("a full year fits T3 Code's CSS limit beside ten providers", () => {
   const usage = { days: year((d) => d), models: year((d) => `${d}-large-6.1`) };
   const size = (providers, detail) => renderCss(providers, { showUsed: false, now: NOW, colors, usage, detail }).length;
   assert.ok(size(providers, -1) < 100_000, `${size(providers, -1)}`);
-  assert.ok(size(providers.slice(0, 2), 2) < 100_000, `with tooltips: ${size(providers.slice(0, 2), 2)}`);
+  assert.ok(size(providers.slice(0, 2), 90) < 100_000, `with models: ${size(providers.slice(0, 2), 90)}`);
 });
 
 test("names a day's largest models when the mouse is on its tile", () => {
-  const usage = { days: { [ago(0)]: { codex: 100 }, [ago(1)]: { githubCopilot: 7 } }, models: { [ago(0)]: { a: 10, b: 60, c: 30 } } };
-  const css = renderUsage(usage, { ...options, detail: 2 });
-  assert.ok(css.includes(String.raw`--d3:"Dec 23";--t3:"100";--m3:"60\9 b\a 30\9 c\a 10\9 other";`), "today is the fourth day of this week");
-  assert.ok(css.includes(String.raw`--d2:"Dec 22";--t2:"7";--m2:"7\9 GitHub Copilot";`), "a day saved without models names its provider");
+  const usage = { days: { [ago(0)]: { codex: 100 }, [ago(1)]: { githubCopilot: 7 } }, models: { [ago(0)]: { a: 5, b: 60, c: 30 } } };
+  const css = renderUsage(usage, options);
+  assert.ok(css.includes(String.raw`--d3:"Dec 23";--t3:"100";--m3:"60"var(--n2)"30"var(--n3)"5"var(--n4)"5"var(--n0);--p3:var(--c2)0 136px,#0000 0 138px;--q3:var(--c3)0 206px,#0000 0 208px;--r3:var(--c4)0 219px,#0000 0 221px;--s3:var(--c0)0 232px;`), "today is the fourth day of this week");
+  assert.ok(css.includes(String.raw`--d2:"Dec 22";--t2:"7";--m2:"7"var(--n1);--p2:var(--c1)0 232px;`), "a day saved without models names its provider");
   assert.ok(css.includes('--d1:"Dec 21";--d2'));
   assert.doesNotMatch(css, /--d4:"Dec 24"/);
   assert.doesNotMatch(renderUsage(usage, { ...options, detail: 0 }), /--m3:"/);
   assert.doesNotMatch(renderUsage(usage, { ...options, detail: -1 }), /--t3:/);
 });
 
-test("shortens the tooltips, then leaves the board out when it does not fit, and keeps the bar", (t) => {
+test("shows less in the tooltips, then leaves the board out when it does not fit, and keeps the bar", (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "t3-limits-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const paths = resolvePaths(home);
@@ -123,4 +125,37 @@ test("shortens the tooltips, then leaves the board out when it does not fit, and
   assert.ok(tight.includes("html::before") && !tight.includes("--t3:"), "board without tooltips");
   const crowded = published(`/*${"x".repeat(90_000)}*/`);
   assert.ok(!crowded.includes("html::before") && crowded.includes("body::after"), "bar only");
+});
+
+test("keeps a lab's models together, in shades of one colour", () => {
+  const models = { "gpt-6": 50, "grok-5": 40, "gpt-6-mini": 9, "codex-auto-review": 1 };
+  assert.deepEqual(split({ tokens: 120, models }, labFinder()).map(({ name, lab, shade }) => [name, lab?.light, shade]), [
+    ["gpt-6", "#1f1f1f", 0],
+    ["gpt-6-mini", "#1f1f1f", 1],
+    ["codex-auto-review", "#1f1f1f", 2],
+    ["grok-5", "#736cd3", 0],
+    ["other", undefined, undefined],
+  ]);
+  const usage = { days: { [ago(1)]: { grok: 40 }, [ago(0)]: { codex: 120 } }, models: { [ago(1)]: { "grok-5": 40 }, [ago(0)]: models } };
+  const css = renderUsage(usage, options);
+  assert.match(css, /--p2:var\(--c1\)0 232px;/, "a day with one model has one colour");
+  assert.match(css, /--p3:var\(--c2\)[^;]*;--q3:var\(--c2-1\)[^;]*;--r3:var\(--c2-2\)[^;]*;--s3:var\(--c1\)/);
+  assert.match(css, /--c2-1: color-mix\(in srgb, var\(--c2\) /);
+});
+
+test("the parts of the bar fill it, and a tiny one still shows", () => {
+  const sizes = widths([{ n: 1e9 }, { n: 1e8 }, { n: 1 }, { n: 1 }]);
+  assert.equal(sizes.reduce((a, b) => a + b, 0) + 3 * 2, 232);
+  assert.deepEqual(sizes.slice(2), [2, 2]);
+});
+
+test("finds a model's lab, and gives unknown labs a colour of their own", () => {
+  const labOf = labFinder();
+  const color = (name) => labOf(name).light;
+  assert.equal(color("openai/GPT-6"), color("o4-mini"));
+  assert.equal(color("devstral-2"), color("mistral-large"));
+  assert.equal(labOf("composer-3"), labOf("composer-2.5-fast"));
+  assert.equal(new Set(["gpt-6", "gemini-4", "grok-5", "composer-3", "north-1", "kimi-k3"].map(color)).size, 6);
+  for (const name of ["one", "two", "three"]) labOf(name);
+  assert.equal(color("four"), undefined, "grey");
 });

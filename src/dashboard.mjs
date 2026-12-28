@@ -136,17 +136,17 @@ function button(usage, colors, ramp, height) {
 /**
  * @param {{ days?: object, models?: object }} saved Tokens by day and provider, and by day and model.
  * @param {{ now: number, colors: { light: object, dark: object }, height: number, stale: string, drivers: string[], detail?: number }} options
- *   `drivers` are the providers in the limits bar, to find the same logos. `detail` is how many models a day's tooltip
- *   names, and -1 leaves the tooltips out.
+ *   `drivers` are the providers in the limits bar, to find the same logos. `detail` is how many days, counted
+ *   back from today, split their tokens by model, and -1 leaves the tooltips out.
  */
-export function renderUsage(saved, { now, colors: { light, dark }, height, stale, drivers, detail = 5 }) {
+export function renderUsage(saved, { now, colors: { light, dark }, height, stale, drivers, detail = Infinity }) {
   const usage = summarize(saved, now);
   if (usage.total === 0) return "";
   const alt = str(
     `Usage: ${compact.format(usage.today)} tokens today, ${compact.format(usage.total)} in 12 months, ${plural(usage.streak)} in a row`,
   );
   // One pixel for the board's border, and one because a tile is two pixels smaller than its cell.
-  const hover = detail < 0 ? "" : renderHover(usage.tiles, { pitch: PITCH, right: 8 + 1 + PAD + 1, bottom: height + FOOT + 1, limit: detail, compact });
+  const hover = detail < 0 ? "" : renderHover(usage.tiles, { pitch: PITCH, right: 8 + 1 + PAD + 1, bottom: height + FOOT + 1, recent: detail, compact });
   return `@media (min-width: ${MIN_WIDTH}px) {
 html::after, html::before { position: fixed; right: 0; box-sizing: border-box; line-height: 0; user-select: none; cursor: default; border: 0 solid var(--border); }
 html::after {

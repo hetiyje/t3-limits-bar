@@ -1,6 +1,7 @@
-// Shows a day's tokens and models when the mouse is on its tile. The board is one picture and a theme cannot add
+// Shows a day's tokens, split by model, when the mouse is on its tile. The board is one picture and a theme cannot add
 // elements, so this borrows the first ones in the page's <head>, which are normally never shown: seven weekdays
 // that follow the mouse from week to week, one tooltip, and one column per week, newest first.
+import { labFinder } from "./labs.mjs";
 import { clip, str } from "./svg.mjs";
 import { WEEKS } from "./usage.mjs";
 
@@ -9,29 +10,81 @@ const FIRST_WEEK = TIP + 1;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const nth = (n) => `head > :nth-child(${n})`;
 
-/** The largest models by name, and the rest as one line. */
-function modelLines({ tokens, models }, limit, compact) {
-  const top = Object.entries(models).sort((a, b) => b[1] - a[1]).slice(0, limit);
-  const rest = tokens - top.reduce((sum, [, n]) => sum + n, 0);
-  const lines = top.map(([name, n]) => `${compact.format(n)}\t${clip(name, 32)}`);
-  if (top.length > 0 && rest > tokens / 1000) lines.push(`${compact.format(rest)}\tother`);
-  return lines.join("\n");
+/** How much of its lab's colour each model of a day gets, from the largest to the smallest. */
+const SHADES = [100, 72, 52, 38, 28];
+const BAR = 232;
+const GAP = 2;
+const LINE = 17;
+/** Where the lines start, below the bar. */
+const LIST = 22;
+const MODELS = 5;
+/** One letter for each part of a day: the models and "other". Not c, d, m, n or t, which name other variables. */
+const PARTS = [..."pqrsuv"];
+
+/** The largest models of a day, with each lab's together, and the rest as one part. */
+export function split({ tokens, models }, labOf) {
+  const top = Object.entries(models).sort((a, b) => b[1] - a[1]).slice(0, MODELS);
+  const labs = new Map();
+  for (const [name, n] of top) labs.set(labOf(name), (labs.get(labOf(name)) ?? 0) + n);
+  const parts = [...labs]
+    .sort((a, b) => b[1] - a[1])
+    .flatMap(([lab]) => top.filter(([name]) => labOf(name) === lab).map(([name, n], shade) => ({ name, n, lab, shade })));
+  const rest = tokens - parts.reduce((sum, { n }) => sum + n, 0);
+  if (parts.length > 0 && rest > tokens / 1000) parts.push({ name: "other", n: rest });
+  return parts;
+}
+
+/** Whole pixels that fill the bar, with a gap between parts. A tiny part still shows. */
+export function widths(parts) {
+  const room = BAR - GAP * (parts.length - 1);
+  const total = parts.reduce((sum, { n }) => sum + n, 0);
+  const sizes = parts.map(({ n }) => Math.max(2, Math.round((n / total) * room)));
+  const largest = sizes.indexOf(Math.max(...sizes));
+  sizes[largest] += room - sizes.reduce((a, b) => a + b, 0);
+  return sizes;
+}
+
+/**
+ * A day's variables: its lines of text, and per part a piece of gradient like "blue 0 90px, transparent 0 92px". Side by
+ * side the pieces make the bar. Alone, a piece is one plain colour for the first pixels, which makes the dot of its line.
+ */
+function describe(parts, i, { names, labs }, compact) {
+  if (parts.length === 0) return "";
+  const lines = parts.map(({ name, n }) => `${str(compact.format(n))}var(--n${names.indexOf(name)})`);
+  let x = 0;
+  const pieces = widths(parts).map((width, k) => {
+    const { lab, shade } = parts[k];
+    const color = `var(--c${labs.indexOf(lab) + 1}${shade ? `-${shade}` : ""})0 ${(x += width)}px`;
+    return `--${PARTS[k]}${i}:${color}${k < parts.length - 1 ? `,#0000 0 ${(x += GAP)}px` : ""};`;
+  });
+  return `--m${i}:${lines.join("")};${pieces.join("")}`;
 }
 
 /**
  * @param {{ at: number, tokens: number, models: Record<string, number> }[]} tiles One per day, from a Sunday to today.
- * @param {{ pitch: number, right: number, bottom: number, limit: number, compact: Intl.NumberFormat }} options
- *   Where the grid of tiles ends, from the window's edges, and how many models to name per day.
+ * @param {{ pitch: number, right: number, bottom: number, recent: number, compact: Intl.NumberFormat }} options
+ *   Where the grid of tiles ends, from the window's edges, and how many days to split by model.
  */
-export function renderHover(tiles, { pitch, right, bottom, limit, compact }) {
+export function renderHover(tiles, { pitch, right, bottom, recent, compact }) {
   const date = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" });
+  const labOf = labFinder();
+  const parts = tiles.map((tile, i) => (i >= tiles.length - recent ? split(tile, labOf) : []));
+  const all = parts.flat();
+  const names = [...new Set(["other", ...all.map((part) => part.name)])];
+  // --c1 and up are the labs' colours, and --c0 is for "other". A lab without a colour is grey.
+  const labs = [...new Set(all.map((part) => part.lab).filter(Boolean))];
+  const palette = (mode) => labs.map((lab, i) => `--c${i + 1}: ${lab[mode] ?? lab.light ?? "var(--muted-foreground)"};`).join(" ");
+  const labels = names.map((name, i) => `--n${i}: ${str(`\t${clip(name, 25)}\n`)};`).join(" ");
+  const shades = [...new Set(all.filter((part) => part.shade > 0).map(({ lab, shade }) => `${labs.indexOf(lab) + 1}-${shade}`))]
+    .map((id) => id.split("-"))
+    .map(([lab, shade]) => `--c${lab}-${shade}: color-mix(in srgb, var(--c${lab}) ${SHADES[shade]}%, var(--popover));`)
+    .join(" ");
   let weeks = "";
   for (let ago = 0; ago < WEEKS; ago++) {
     const start = (WEEKS - 1 - ago) * 7;
     const days = tiles.slice(start, start + 7).map((tile, i) => {
-      const lines = modelLines(tile, limit, compact);
       const used = tile.tokens > 0 ? `--t${i}:${str(compact.format(tile.tokens))};` : "";
-      return `--d${i}:${str(date.format(tile.at))};${used}${lines ? `--m${i}:${str(lines)};` : ""}`;
+      return `--d${i}:${str(date.format(tile.at))};${used}${describe(parts[start + i], i, { names, labs }, compact)}`;
     });
     weeks += `head:has(> :nth-child(${FIRST_WEEK + ago}):hover) { --week: ${ago}; transition: none; }
 @container style(--week: ${ago}) { ${nth(TIP)} { ${days.join("")} } }
@@ -39,14 +92,15 @@ export function renderHover(tiles, { pitch, right, bottom, limit, compact }) {
   }
   const weekdays = WEEKDAYS.map(
     (name, i) => `${nth(i + 1)} { top: ${i * pitch}px; }
-head:has(> :nth-child(${i + 1}):hover) > :nth-child(${TIP}) { display: block; --day: ${i}; --title: var(--t${i}, "No") " tokens on ${name}, " var(--d${i}); --models: var(--m${i}, none); }
+head:has(> :nth-child(${i + 1}):hover) > :nth-child(${TIP}) { display: block; --day: ${i}; --title: var(--t${i}, "No") " tokens on ${name}, " var(--d${i}); --models: var(--m${i}, none); ${PARTS.map((part) => `--${part}: var(--${part}${i}, #0000 0 0);`).join(" ")} }
 `,
   ).join("");
   // From the tile's centre to the window's right edge.
   const edge = `(var(--week) * ${pitch}px + ${right + pitch / 2}px)`;
   // The week stays set while the mouse is on a weekday, because going back to "none" would take a day to start.
   return `@property --week { syntax: "<integer>"; inherits: true; initial-value: -999; }
-head { position: fixed; right: ${right}px; bottom: ${bottom}px; z-index: 43; width: ${WEEKS * pitch}px; height: ${7 * pitch}px; flex-direction: row-reverse; cursor: default; user-select: none; transition: --week 1s 86400s; }
+head { position: fixed; right: ${right}px; bottom: ${bottom}px; z-index: 43; width: ${WEEKS * pitch}px; height: ${7 * pitch}px; flex-direction: row-reverse; cursor: default; user-select: none; transition: --week 1s 86400s; --c0: color-mix(in srgb, var(--muted-foreground) 25%, var(--popover)); ${palette("light")} ${shades} ${labels} }
+html.dark > head { ${palette("dark")} }
 html:hover:not(:has(> body:hover)) > head { display: flex; }
 head > :nth-child(-n + ${TIP + WEEKS}) { display: block; box-sizing: border-box; flex: none; width: ${pitch}px; height: 100%; overflow: hidden; font-size: 0; }
 head > :nth-child(-n + 7) { position: absolute; right: calc(var(--week) * ${pitch}px); height: ${pitch}px; border-radius: 3.5px; }
@@ -57,9 +111,18 @@ ${nth(TIP)} {
   background: var(--popover); color: var(--popover-foreground, var(--foreground)); box-shadow: 0 4px 16px rgb(0 0 0 / .3); font-family: var(--font-sans, system-ui, sans-serif);
   translate: max(100% - 100vw + ${edge} + 8px, min(50%, ${edge} - 8px));
 }
-${nth(TIP)}::before, ${nth(TIP)}::after { display: block; white-space: pre; tab-size: 44px; font-size: 11px; line-height: 17px; font-variant-numeric: tabular-nums; }
+${nth(TIP)}::before, ${nth(TIP)}::after { display: block; white-space: pre; tab-size: 44px; font-size: 11px; line-height: ${LINE}px; font-variant-numeric: tabular-nums; }
 ${nth(TIP)}::before { content: var(--title); font-size: 12px; font-weight: 600; }
-${nth(TIP)}::after { content: var(--models); color: var(--muted-foreground); }
+${nth(TIP)}::after {
+  content: var(--models); box-sizing: border-box; width: ${BAR}px; padding: ${LIST}px 0 0 15px; color: var(--muted-foreground);
+  /* The bar with its round ends, then the dots. Backgrounds cannot be round, so the popup's colour covers the corners. */
+  background:
+    radial-gradient(circle at 100% 50%, #0000 4px, var(--popover) 4.5px) 0 6px / 4px 8px no-repeat,
+    radial-gradient(circle at 0 50%, #0000 4px, var(--popover) 4.5px) 100% 6px / 4px 8px no-repeat,
+    linear-gradient(90deg, ${PARTS.map((part) => `var(--${part})`).join(", ")}) 0 6px / 100% 8px no-repeat,
+    radial-gradient(circle at 4px 50%, #0000 3.5px, var(--popover) 4px) 0 ${LIST}px / 8px ${LINE}px repeat-y,
+    ${PARTS.map((part, k) => `linear-gradient(var(--${part})) 0 ${LIST + k * LINE}px / 8px ${LINE}px no-repeat`).join(", ")};
+}
 ${weekdays}${weeks}@container style(--week: 0) { head > :nth-child(n + ${tiles.length - (WEEKS - 1) * 7 + 1}):nth-child(-n + 7) { display: none; } }
 `;
 }

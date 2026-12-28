@@ -14,8 +14,8 @@ const HEARTBEAT_MS = 60_000;
 const SERVERS_MS = 5_000;
 const USAGE_MS = 5 * 60_000;
 const USAGE_RETRY_MS = 60_000;
-/** Models named per day on the usage board. -1 is a board without tooltips. */
-const DETAILS = [5, 3, 2, 1, 0, -1];
+/** Days that are split by model on the usage board: all, or as many as fit. -1 is a board without tooltips. */
+const DETAILS = [Infinity, ...Array.from({ length: 24 }, (_, i) => 360 - i * 15), 0, -1];
 
 /** Returns a function that republishes the theme when limits, dev servers, usage, settings, or the minute change. */
 export function createPublisher(paths, base) {
@@ -25,15 +25,17 @@ export function createPublisher(paths, base) {
   let last = "";
   let lastWrite = 0;
   let showUsed = false;
+  let step = 0;
   return function publish(now = Date.now(), servers = new Map(), usage = {}) {
     const settings = readJson(paths.clientSettings);
     if (settings) showUsed = settings.usageLimitsShowUsed === true;
     const providers = read();
     const draw = (revision, usage, detail) => renderCss(providers, { showUsed, now, colors, revision, usage, detail }) + renderServers(servers, revision);
     const css = (revision) => {
-      // With very many accounts there is less room. First the tooltips get shorter, then the board goes. The limits stay.
-      for (const detail of DETAILS) {
-        const full = draw(revision, usage, detail);
+      // With very many accounts there is less room. First the older days lose their models, then the board goes. The limits stay.
+      // Starts one step above what fitted last time, to save drawing it all again.
+      for (step = Math.max(0, step - 1); step < DETAILS.length; step++) {
+        const full = draw(revision, usage, DETAILS[step]);
         if (fits(base, full)) return full;
       }
       return draw(revision);
