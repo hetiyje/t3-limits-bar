@@ -3,7 +3,7 @@
 # t3-limits-bar
 
 Your AI provider limits in a status bar at the bottom of T3 Code, like the one in [Orca](https://orca.dev/).
-It also shows the [dev servers](#dev-servers) each thread is running, and can set up a [two-line sidebar](#sidebar).
+It also has a [usage board](#usage-board), shows the [dev servers](#dev-servers) each thread is running, and can set up a [two-line sidebar](#sidebar).
 
 ![Status bar with the details card open, showing sample data](assets/bar-dark.png)
 
@@ -49,6 +49,21 @@ It is Windows only. `on` is untested on macOS and Linux.
 
 If the updater stops, the bar and the ports fade after five minutes, so old information does not look current.
 
+## Usage board
+
+Hover the button at the right end of the bar to see the tokens you used each day over the last year, like GitHub's
+contribution graph, with your busiest day and streaks.
+
+![Usage board with one tile per day, showing sample data](assets/usage-dark.png)
+
+- Tokens include cached input, as on T3 Code's own Usage page. Open that page for the exact numbers of a day.
+- Colours compare your active days with each other: each of the four shades covers about a quarter of them.
+- Days are UTC, because that is how T3 Code's usage command counts them.
+- The numbers update every five minutes and cover this computer only.
+- Some agents delete logs after about a month. The add-on saves each day's total in
+  `~/.t3/limits-bar-usage.json`, so days it has seen stay on the board. `off` keeps that file.
+- The button needs a window at least 720px wide and a T3 Code version with the `t3 usage` command.
+
 ## Dev servers
 
 While a thread runs a dev server, its row in the sidebar shows the port: `:5173`, or `:3000 +1` if it runs two.
@@ -87,8 +102,9 @@ T3 Code has no plugin API, so this works from the outside:
 1. **Data.** T3 Code already checks limits and caches them in `~/.t3/caches/*.json`. The updater reads
    those files, not your tokens, and makes no network requests.
 2. **Display.** T3 Code watches `~/.t3/userdata/themes` and applies theme changes live. The updater
-   publishes a `limits-bar` theme: the stock colours plus CSS that draws the bar and the ports.
-3. **Dev servers.** Every 5 seconds the updater lists listening ports with `netstat`. For each new program on
+   publishes a `limits-bar` theme: the stock colours plus CSS that draws the bar, the board and the ports.
+3. **Usage.** The updater runs `t3 usage tokens`, which counts tokens from the agents' logs on this computer.
+4. **Dev servers.** Every 5 seconds the updater lists listening ports with `netstat`. For each new program on
    that list, it reads the command line and environment from memory once, to find the thread id that T3 Code
    puts there. It keeps only that id.
 
@@ -99,6 +115,7 @@ No app files are changed, so T3 Code updates do not remove it.
 - It takes the theme slot. To keep a custom theme, build on its file:
   `t3-limits-bar on --base path/to/theme.json`. Built-in themes such as Ocean have no file to build on.
 - CSS cannot handle clicks, so there is no refresh button or account switcher, and a port is not a link.
+  Single tiles cannot show a tooltip either.
 - The port sits next to the provider's logo. T3 Code's one-line project rows have no logo, so they show no port.
 - Ports from 49152 up are not shown, because Windows hands those out to programs at random. Neither are 9229 to
   9239, where Node's debugger listens.

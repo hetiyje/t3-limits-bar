@@ -10,8 +10,9 @@ import { ICONS } from "../src/icons.mjs";
 import { headlessCommand, startOutside } from "../src/launch.mjs";
 import { createReader, toProvider } from "../src/limits.mjs";
 import { readJson, resolvePaths } from "../src/paths.mjs";
-import { appearances, duration, level, renderCss, str } from "../src/render.mjs";
+import { appearances, duration, level, renderCss } from "../src/render.mjs";
 import { applySidebar } from "../src/sidebar.mjs";
+import { str } from "../src/svg.mjs";
 import { buildTheme } from "../src/theme.mjs";
 import { createPublisher, run } from "../src/updater.mjs";
 

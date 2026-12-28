@@ -11,6 +11,7 @@ export function resolvePaths(home = process.env.T3CODE_HOME || path.join(os.home
     clientSettings: path.join(root, "userdata", "client-settings.json"),
     serverSettings: path.join(root, "userdata", "settings.json"),
     state: path.join(root, "limits-bar.json"),
+    usage: path.join(root, "limits-bar-usage.json"),
     t3: path.join(root, "bin", process.platform === "win32" ? "t3.cmd" : "t3"),
   };
 }

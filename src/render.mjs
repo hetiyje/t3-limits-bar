@@ -1,39 +1,19 @@
 // Turns provider limits into CSS. A theme cannot add elements, so the bar is body::after and the
 // details card is body::before. Each is one inline SVG: Chromium lays out mixed `content` as a
 // single line of text, which leaves no control over spacing.
-import { ICONS } from "./icons.mjs";
+import { BUTTON_WIDTH, renderUsage } from "./dashboard.mjs";
 import { CRITICAL_AT, WARN_AT, tightest } from "./limits.mjs";
+import { CHAR, END, clip, icon, image, str, text, xml } from "./svg.mjs";
 
 export const BAR_HEIGHT = 26;
 const MIN_WIDTH = 640;
 const MAX_WIDTH = 3840; // A wider full bar fits no common screen, and would waste T3 Code's CSS limit.
-const CHAR = 6.1; // Average advance at 11px. Only used to space slots, so it errs wide.
-const FONT = "Inter,'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif";
 const LEVEL_COLORS = {
   light: { ok: "#2f9e6e", warn: "#d97706", critical: "#dc2626" },
   dark: { ok: "#3fb27f", warn: "#f59e0b", critical: "#ef4444" },
 };
 
 export const level = (used) => (used >= CRITICAL_AT ? "critical" : used >= WARN_AT ? "warn" : "ok");
-
-const xml = (text) =>
-  String(text)
-    .replace(/[\u0000-\u001f\u007f\ud800-\udfff\ufffe\uffff]/g, "")
-    .replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-/** CSS string. Escapes all but plain characters, since provider names are user text. */
-export const str = (text) =>
-  `"${Array.from(String(text), (c) => (/[A-Za-z0-9 %.,:-]/.test(c) ? c : `\\${c.codePointAt(0).toString(16)} `)).join("")}"`;
-
-const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
-
-const image = (width, height, body) => {
-  const source = `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}' font-family="${FONT}" font-size='11'>${body}</svg>`;
-  return `url("data:image/svg+xml,${source.replace(/[%#"\\\n]|[^\x20-\x7e]/gu, encodeURIComponent)}")`;
-};
-
-const text = (x, y, value, fill, extra = "") => `<text x='${x}' y='${y}' fill='${fill}' ${extra}>${xml(value)}</text>`;
-const END = "text-anchor='end'";
 
 function meter(x, y, width, height, percent, colors, used) {
   const fill = percent <= 0 ? 0 : Math.max(height, (width * percent) / 100);
@@ -44,19 +24,6 @@ function meter(x, y, width, height, percent, colors, used) {
 
 const warning = (x, y, color) =>
   `<g transform='translate(${x} ${y})'><path d='M5.5 .5 10.8 10H.2Z' fill='${color}'/><path d='M5.5 3.6v3M5.5 7.6v1.1' stroke='#fff' stroke-width='1.2'/></g>`;
-
-/** Draws a logo in full once per image, then reuses it. Several accounts can share one provider. */
-function icon(x, y, { driver, name }, colors, drawn) {
-  const key = driver.endsWith("Agent") ? "burst" : driver;
-  if (drawn.has(key)) return `<use href='#${key}' x='${x}' y='${y}'/>`;
-  const letter = /[\p{L}\p{N}]/u.exec(name)?.[0].toUpperCase() ?? "?";
-  if (Object.hasOwn(ICONS, key)) {
-    drawn.add(key);
-    return `<g transform='translate(${x} ${y})'><g id='${key}'>${ICONS[key](colors.text)}</g></g>`;
-  }
-  const glyph = `<rect width='14' height='14' rx='4' fill='#7c7c85'/><text x='7' y='10.4' text-anchor='middle' font-weight='700' font-size='9.5' fill='#fff'>${xml(letter)}</text>`;
-  return `<g transform='translate(${x} ${y})'>${glyph}</g>`;
-}
 
 export function duration(ms) {
   if (ms <= 0) return "now";
@@ -172,24 +139,31 @@ function summary(providers, options) {
 
 /**
  * @param {ReturnType<import("./limits.mjs").toProvider>[]} providers
- * @param {{ showUsed: boolean, now: number, colors: ReturnType<typeof appearances>, revision?: number }} options
+ * @param {{ showUsed: boolean, now: number, colors: ReturnType<typeof appearances>, revision?: number, usage?: Record<string, Record<string, number>> }} options
  */
 export function renderCss(providers, options) {
   if (providers.length === 0) return "";
   const { light, dark } = options.colors;
   const alt = str(summary(providers, options));
+  // A new keyframes name restarts the timer on each update. If the updater stops, the bar fades.
+  const stale = `t3-limits-stale-${options.revision ?? 0}`;
+  const usage = renderUsage(options.usage ?? {}, {
+    now: options.now,
+    colors: options.colors,
+    height: BAR_HEIGHT,
+    stale,
+    drivers: providers.map((p) => p.driver),
+  });
   const fullLight = bar(providers, options, light, false);
   const fullDark = bar(providers, options, dark, false);
   const full =
     fullLight.width > MAX_WIDTH
       ? ""
-      : `@media (min-width: ${Math.max(MIN_WIDTH, fullLight.width)}px) {
+      : `@media (min-width: ${Math.max(MIN_WIDTH, fullLight.width + (usage ? BUTTON_WIDTH : 0))}px) {
 body::after { content: ${fullLight.css} / ${alt}; }
 .dark body::after { content: ${fullDark.css} / ${alt}; }
 }
 `;
-  // A new keyframes name restarts the timer on each update. If the updater stops, the bar fades.
-  const stale = `t3-limits-stale-${options.revision ?? 0}`;
   return `@media (min-width: ${MIN_WIDTH}px) {
 #root { height: calc(100% - ${BAR_HEIGHT}px) !important; }
 /* max-height, since the app sets some of these heights as layered !important, which wins over ours. */
@@ -210,7 +184,7 @@ body::before {
 body:hover:not(:has(> :hover))::before { display: block; }
 @keyframes ${stale} { to { opacity: .4; } }
 }
-${full}`;
+${full}${usage}`;
 }
 
 /** The span around a row's provider logo. The label goes before it, so logos stay lined up. */

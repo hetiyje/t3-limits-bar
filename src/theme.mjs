@@ -5,8 +5,11 @@ import path from "node:path";
 export const THEME_ID = "limits-bar";
 const MAX_CSS = 100_000;
 
+const combine = (base, css) => [base.css, css].filter(Boolean).join("\n");
+export const fits = (base, css) => combine(base, css).length <= MAX_CSS;
+
 export function buildTheme(base, css) {
-  const combined = [base.css, css].filter(Boolean).join("\n");
+  const combined = combine(base, css);
   if (combined.length > MAX_CSS) throw new Error(`Theme CSS is ${combined.length} characters. T3 Code allows ${MAX_CSS}.`);
   const { id: _id, version: _version, css: _css, ...theme } = base;
   return combined ? { ...theme, css: combined } : theme;
