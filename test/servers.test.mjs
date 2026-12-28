@@ -24,6 +24,18 @@ test("finds listening ports in any language and skips debuggers and the ones Win
   assert.deepEqual(listening(NETSTAT), new Map([[1904, new Set([135])], [700, new Set([5173, 24678])]]));
 });
 
+test("keeps a running server across repeated scans and clears it when it stops", async () => {
+  let table = NETSTAT;
+  const read = createServerReader(
+    async () => table,
+    async () => new Map([[700, THREAD]]),
+  );
+  const expected = new Map([[THREAD, [5173, 24678]]]);
+  for (let scan = 0; scan < 3; scan++) assert.deepEqual(await read(), expected);
+  table = "";
+  assert.deepEqual(await read(), new Map());
+});
+
 test("looks again when Windows gives a process id to another process", async () => {
   const line = (port) => `  TCP    127.0.0.1:${port}    0.0.0.0:0    LISTENING    700\r\n`;
   let table = line(3000);

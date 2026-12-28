@@ -1,11 +1,11 @@
 // Finds the dev servers each thread is running. T3 Code puts the thread's id in the environment of its terminals
 // and agents, and everything they start inherits it. Windows only.
 import { execFile } from "node:child_process";
-import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const OPTIONS = { windowsHide: true, timeout: 20_000, maxBuffer: 16 * 1024 * 1024 };
-const SCRIPT = path.join(import.meta.dirname, "threads.ps1");
+const SCRIPT = fileURLToPath(new URL("./threads.ps1", import.meta.url));
 const RETRY_MS = 60_000;
 /** Windows hands out ports from here up. Build tools open many for themselves, so they are not sites. */
 const FIRST_DYNAMIC_PORT = 49_152;
@@ -43,7 +43,7 @@ export function createServerReader(list = netstat, threadsOf = readThreads) {
     for (const [id, entry] of known) {
       const current = ports.get(id);
       // Windows gives the id of an ended process to a new one. If none of the ports are the same, look again.
-      if (!current || current.isDisjointFrom(entry.ports)) known.delete(id);
+      if (!current || ![...current].some((port) => entry.ports.has(port))) known.delete(id);
       else entry.ports = current;
     }
     // A process keeps the environment it started with, so each one is read once.

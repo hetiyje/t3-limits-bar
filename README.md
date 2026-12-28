@@ -15,7 +15,7 @@ It also shows the [dev servers](#dev-servers) each thread is running, and can se
 
 ## Install
 
-Needs [T3 Code](https://t3.codes) opened at least once, Node 22 or newer, and Git. In PowerShell or Command Prompt:
+Needs [T3 Code](https://t3.codes) opened at least once, Node 20 or newer, and Git. In PowerShell or Command Prompt:
 
 ```powershell
 cmd /c "npm install -g --allow-git=all github:hetiyje/t3-limits-bar && t3-limits-bar autostart"

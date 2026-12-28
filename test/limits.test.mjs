@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { startupScript } from "../src/autostart.mjs";
 import { ICONS } from "../src/icons.mjs";
 import { headlessCommand, startOutside } from "../src/launch.mjs";
@@ -15,7 +16,7 @@ import { buildTheme } from "../src/theme.mjs";
 import { createPublisher, run } from "../src/updater.mjs";
 
 const NOW = Date.parse("2026-12-22T18:00:00Z");
-const base = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../src/stock-theme.json"), "utf8"));
+const base = JSON.parse(fs.readFileSync(new URL("../src/stock-theme.json", import.meta.url), "utf8"));
 const colors = appearances(base);
 const snapshot = (over = {}, windows = [{ label: "Session", usedPercent: 4, resetsAt: "2026-12-22T20:48:30Z" }]) => ({
   instanceId: "codex",
@@ -157,7 +158,8 @@ test("starts the updater through Windows, whatever the folder is called", { skip
   const paths = resolvePaths(path.join(home, "it's 100% & Иван"));
   fs.mkdirSync(paths.caches, { recursive: true });
   fs.writeFileSync(path.join(paths.caches, "codex.json"), JSON.stringify(snapshot()));
-  assert.equal(startOutside(headlessCommand(process.execPath, path.join(import.meta.dirname, "../src/cli.mjs"), paths.home)), true);
+  const cli = fileURLToPath(new URL("../src/cli.mjs", import.meta.url));
+  assert.equal(startOutside(headlessCommand(process.execPath, cli, paths.home)), true);
   const until = async (done) => {
     for (let i = 0; i < 100 && !done(); i++) await sleep(100);
     return done();

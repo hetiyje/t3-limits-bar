@@ -6,7 +6,7 @@
   "type": "module",
   "private": true,
   "bin": { "t3-limits-bar": "src/cli.mjs" },
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=20" },
   "scripts": {
     "on": "node src/cli.mjs on",
     "autostart": "node src/cli.mjs autostart",

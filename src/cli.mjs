@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { disableAutostart, enableAutostart } from "./autostart.mjs";
 import { startUpdater } from "./launch.mjs";
@@ -12,6 +13,7 @@ import { applySidebar } from "./sidebar.mjs";
 import { THEME_ID, writeAtomic } from "./theme.mjs";
 import { createPublisher, run } from "./updater.mjs";
 
+const CLI_PATH = fileURLToPath(import.meta.url);
 const USAGE = `t3-limits-bar <command>
 
   on       Show the bar: publish the theme, select it, start the updater
@@ -33,7 +35,7 @@ const state = readJson(paths.state) ?? {};
 const command = values.help ? "help" : positionals[0];
 
 function loadBase() {
-  const file = values.base ? path.resolve(values.base) : (state.base ?? path.join(import.meta.dirname, "stock-theme.json"));
+  const file = values.base ? path.resolve(values.base) : (state.base ?? path.join(path.dirname(CLI_PATH), "stock-theme.json"));
   const base = readJson(file);
   if (!base?.name) throw new Error(`${file} is not a T3 Code theme.`);
   return base;
@@ -65,12 +67,12 @@ const commands = {
     writeAtomic(paths.state, JSON.stringify({ previous, base: values.base ? path.resolve(values.base) : state.base }));
     createPublisher(paths, base)();
     selectTheme(THEME_ID);
-    startUpdater(process.execPath, import.meta.filename, paths.home);
+    startUpdater(process.execPath, CLI_PATH, paths.home);
     console.log("Limits bar is on. Hover it for details. Turn it off with: t3-limits-bar off");
   },
   autostart() {
     commands.on();
-    console.log(`Starts at sign-in: ${enableAutostart(import.meta.filename, paths.home)}`);
+    console.log(`Starts at sign-in: ${enableAutostart(CLI_PATH, paths.home)}`);
   },
   off() {
     disableAutostart();
