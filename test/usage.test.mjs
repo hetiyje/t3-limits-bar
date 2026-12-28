@@ -15,19 +15,20 @@ import { DAY_MS, addReport, createUsageReader, dayOf } from "../src/usage.mjs";
 const NOW = Date.parse("2026-12-23T09:00:00Z"); // A Wednesday.
 const base = JSON.parse(fs.readFileSync(new URL("../src/stock-theme.json", import.meta.url), "utf8"));
 const colors = appearances(base);
-const bucket = (day, provider, tokens) => ({
+const bucket = (day, provider, tokens, model = `${provider}-1`) => ({
   day,
   provider,
+  model,
   totals: { uncachedInputTokens: tokens, cachedInputTokens: 0, cacheCreationTokens: 0, outputTokens: 0, reasoningTokens: 5 },
 });
 const ago = (n) => dayOf(NOW - n * DAY_MS);
 const options = { now: NOW, colors, height: 26, stale: "stale", drivers: [] };
 
 test("adds up a day's models and keeps days whose logs were deleted", () => {
-  const first = addReport({}, { buckets: [bucket("2026-12-01", "codex", 10), bucket("2026-12-01", "codex", 5), bucket("2026-12-01", "cursor", 7)] });
-  assert.deepEqual(first, { "2026-12-01": { codex: 15, cursor: 7 } });
-  const later = addReport(first, { buckets: [bucket("2026-12-01", "codex", 20), bucket("2026-12-01", "cursor", 3), bucket("2026-12-02", "cursor", 0)] });
-  assert.deepEqual(later, { "2026-12-01": { codex: 20, cursor: 7 } });
+  const first = addReport({}, { buckets: [bucket("2026-12-01", "codex", 10), bucket("2026-12-01", "codex", 5, "mini-20260901"), bucket("2026-12-01", "cursor", 7, null)] });
+  assert.deepEqual(first, { days: { "2026-12-01": { codex: 15, cursor: 7 } }, models: { "2026-12-01": { "codex-1": 10, mini: 5, cursor: 7 } } });
+  const later = addReport(first, { buckets: [bucket("2026-12-01", "codex", 20), bucket("2026-12-01", "cursor", 3, null), bucket("2026-12-02", "cursor", 0)] });
+  assert.deepEqual(later, { days: { "2026-12-01": { codex: 20, cursor: 7 } }, models: { "2026-12-01": { "codex-1": 20, mini: 5, cursor: 7 } } });
 });
 
 test("reads the year once, then only recent days, and remembers them", async (t) => {
@@ -48,12 +49,12 @@ test("reads the year once, then only recent days, and remembers them", async (t)
   fail = false;
   await usage.read(NOW + 4 * DAY_MS); // The computer slept. This covers the gap since the last good read.
   assert.deepEqual(asked, ["2025-12-17", "2026-12-22", "2026-12-22", "2026-12-22"]);
-  assert.deepEqual(createUsageReader(paths).days, { "2026-12-23": { codex: 4 } });
+  assert.deepEqual(createUsageReader(paths).saved, { days: { "2026-12-23": { codex: 4 } }, models: { "2026-12-23": { "codex-1": 4 } } });
 });
 
 test("counts streaks, the busiest day and four levels", () => {
   const days = Object.fromEntries([1, 2, 10, 11, 12, 13].map((n, i) => [ago(n), { codex: 10 ** i, cursor: 1 }]));
-  const usage = summarize(days, NOW);
+  const usage = summarize({ days }, NOW);
   assert.equal(usage.streak, 2, "today is not over yet");
   assert.equal(usage.longest, 4);
   assert.equal(usage.today, 0);
@@ -61,19 +62,20 @@ test("counts streaks, the busiest day and four levels", () => {
   assert.equal(usage.tiles.length, 52 * 7 + 4);
   assert.equal(new Date(usage.tiles[0].at).getUTCDay(), 0, "weeks start on Sunday");
   assert.deepEqual([...new Set(usage.tiles.map((t) => t.level))].sort(), [0, 1, 2, 3, 4]);
-  assert.equal(summarize({ ...days, [ago(0)]: { codex: 1 } }, NOW).streak, 3);
-  assert.equal(summarize({ [ago(2)]: { codex: 1 } }, NOW).streak, 0);
-  assert.equal(summarize({ [ago(400)]: { codex: 1 } }, NOW).total, 0, "older than the board");
+  assert.equal(summarize({ days: { ...days, [ago(0)]: { codex: 1 } } }, NOW).streak, 3);
+  assert.equal(summarize({ days: { [ago(2)]: { codex: 1 } } }, NOW).streak, 0);
+  assert.equal(summarize({ days: { [ago(400)]: { codex: 1 } } }, NOW).total, 0, "older than the board");
 });
 
 test("draws nothing without usage, and escapes provider names", () => {
   assert.equal(renderUsage({}, options), "");
-  const out = renderUsage({ [ago(0)]: { "x'\"</text><b>": 5 } }, options);
-  assert.doesNotMatch(decodeURIComponent(out), /<b>/);
+  const out = renderUsage({ days: { [ago(0)]: { "x'\"</text><b>": 5 } }, models: { [ago(0)]: { '";}</style><b>': 5 } } }, options);
+  assert.doesNotMatch(out.replace(/url\("([^"]*)"\)/g, (_, url) => decodeURIComponent(url)), /<b>/);
+  assert.doesNotMatch(out, /<\/style>|"5\\9 ";/);
 });
 
 test("finds the logo of a provider that the usage report names differently", () => {
-  const draw = (drivers) => renderUsage({ [ago(0)]: { some: 5 } }, { ...options, drivers });
+  const draw = (drivers) => renderUsage({ days: { [ago(0)]: { some: 5 } } }, { ...options, drivers });
   assert.match(draw(["someAgent"]), /id='burst'/);
   assert.doesNotMatch(draw(["codex"]), /id='burst'/);
 });
@@ -84,13 +86,25 @@ test("a full year fits T3 Code's CSS limit beside ten providers", () => {
   const providers = drivers.map((driver) =>
     toProvider({ instanceId: driver, driver, displayName: driver, enabled: true, usageLimits: { checkedAt: "2026-12-22T17:59:00Z", windows } }),
   );
-  const usage = Object.fromEntries(Array.from({ length: 371 }, (_, n) => [ago(n), Object.fromEntries(drivers.map((d, i) => [d, n * 1e6 + i + 1]))]));
-  const css = buildTheme(base, renderCss(providers, { showUsed: false, now: NOW, colors, usage })).css;
-  assert.match(css, /html::before/);
-  assert.ok(css.length < 100_000, `${css.length}`);
+  const year = (name) => Object.fromEntries(Array.from({ length: 371 }, (_, n) => [ago(n), Object.fromEntries(drivers.map((d, i) => [name(d), n * 1e6 + i + 1]))]));
+  const usage = { days: year((d) => d), models: year((d) => `${d}-large-6.1`) };
+  const size = (providers, detail) => renderCss(providers, { showUsed: false, now: NOW, colors, usage, detail }).length;
+  assert.ok(size(providers, -1) < 100_000, `${size(providers, -1)}`);
+  assert.ok(size(providers.slice(0, 2), 2) < 100_000, `with tooltips: ${size(providers.slice(0, 2), 2)}`);
 });
 
-test("leaves the board out when it does not fit, and keeps the bar", (t) => {
+test("names a day's largest models when the mouse is on its tile", () => {
+  const usage = { days: { [ago(0)]: { codex: 100 }, [ago(1)]: { githubCopilot: 7 } }, models: { [ago(0)]: { a: 10, b: 60, c: 30 } } };
+  const css = renderUsage(usage, { ...options, detail: 2 });
+  assert.ok(css.includes(String.raw`--d3:"Dec 23";--t3:"100";--m3:"60\9 b\a 30\9 c\a 10\9 other";`), "today is the fourth day of this week");
+  assert.ok(css.includes(String.raw`--d2:"Dec 22";--t2:"7";--m2:"7\9 GitHub Copilot";`), "a day saved without models names its provider");
+  assert.ok(css.includes('--d1:"Dec 21";--d2'));
+  assert.doesNotMatch(css, /--d4:"Dec 24"/);
+  assert.doesNotMatch(renderUsage(usage, { ...options, detail: 0 }), /--m3:"/);
+  assert.doesNotMatch(renderUsage(usage, { ...options, detail: -1 }), /--t3:/);
+});
+
+test("shortens the tooltips, then leaves the board out when it does not fit, and keeps the bar", (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "t3-limits-"));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const paths = resolvePaths(home);
@@ -98,11 +112,15 @@ test("leaves the board out when it does not fit, and keeps the bar", (t) => {
   const windows = [{ label: "Session", usedPercent: 4 }];
   fs.writeFileSync(path.join(paths.caches, "codex.json"), JSON.stringify({ driver: "codex", enabled: true, usageLimits: { windows } }));
   const published = (css) => {
-    createPublisher(paths, { ...base, css })(NOW, new Map(), { [ago(0)]: { codex: 5 } });
+    createPublisher(paths, { ...base, css })(NOW, new Map(), { days: { [ago(0)]: { codex: 5 } } });
     return JSON.parse(fs.readFileSync(path.join(paths.themes, "limits-bar.json"), "utf8")).css;
   };
   assert.match(published(""), /html::before/);
+  assert.match(published(""), /--t3:/);
+  const provider = toProvider({ driver: "codex", enabled: true, usageLimits: { windows } });
+  const board = renderCss([provider], { showUsed: false, now: NOW, colors, usage: { days: { [ago(0)]: { codex: 5 } } }, detail: -1 });
+  const tight = published(`/*${"x".repeat(99_000 - board.length)}*/`);
+  assert.ok(tight.includes("html::before") && !tight.includes("--t3:"), "board without tooltips");
   const crowded = published(`/*${"x".repeat(90_000)}*/`);
-  assert.doesNotMatch(crowded, /html::before/);
-  assert.match(crowded, /body::after/);
+  assert.ok(!crowded.includes("html::before") && crowded.includes("body::after"), "bar only");
 });

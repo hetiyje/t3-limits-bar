@@ -139,7 +139,7 @@ function summary(providers, options) {
 
 /**
  * @param {ReturnType<import("./limits.mjs").toProvider>[]} providers
- * @param {{ showUsed: boolean, now: number, colors: ReturnType<typeof appearances>, revision?: number, usage?: Record<string, Record<string, number>> }} options
+ * @param {{ showUsed: boolean, now: number, colors: ReturnType<typeof appearances>, revision?: number, usage?: { days?: object, models?: object }, detail?: number }} options
  */
 export function renderCss(providers, options) {
   if (providers.length === 0) return "";
@@ -148,6 +148,7 @@ export function renderCss(providers, options) {
   // A new keyframes name restarts the timer on each update. If the updater stops, the bar fades.
   const stale = `t3-limits-stale-${options.revision ?? 0}`;
   const usage = renderUsage(options.usage ?? {}, {
+    detail: options.detail,
     now: options.now,
     colors: options.colors,
     height: BAR_HEIGHT,

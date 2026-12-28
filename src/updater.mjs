@@ -14,6 +14,8 @@ const HEARTBEAT_MS = 60_000;
 const SERVERS_MS = 5_000;
 const USAGE_MS = 5 * 60_000;
 const USAGE_RETRY_MS = 60_000;
+/** Models named per day on the usage board. -1 is a board without tooltips. */
+const DETAILS = [5, 3, 2, 1, 0, -1];
 
 /** Returns a function that republishes the theme when limits, dev servers, usage, settings, or the minute change. */
 export function createPublisher(paths, base) {
@@ -27,10 +29,14 @@ export function createPublisher(paths, base) {
     const settings = readJson(paths.clientSettings);
     if (settings) showUsed = settings.usageLimitsShowUsed === true;
     const providers = read();
-    const draw = (revision, usage) => renderCss(providers, { showUsed, now, colors, revision, usage }) + renderServers(servers, revision);
+    const draw = (revision, usage, detail) => renderCss(providers, { showUsed, now, colors, revision, usage, detail }) + renderServers(servers, revision);
     const css = (revision) => {
-      const full = draw(revision, usage);
-      return fits(base, full) ? full : draw(revision); // With very many accounts, the limits matter more than the board.
+      // With very many accounts there is less room. First the tooltips get shorter, then the board goes. The limits stay.
+      for (const detail of DETAILS) {
+        const full = draw(revision, usage, detail);
+        if (fits(base, full)) return full;
+      }
+      return draw(revision);
     };
     const body = css(0);
     if (body === last && now - lastWrite < HEARTBEAT_MS) return false;
@@ -48,7 +54,7 @@ export async function run(paths, base, log = console.log, readServers = createSe
   writeAtomic(paths.state, JSON.stringify({ ...readJson(paths.state), updater: token, pid: process.pid }));
   log(`Updating ${THEME_ID} from ${paths.caches}`);
   let servers = new Map();
-  let days = usage.days;
+  let saved = usage.saved;
   let failing = false;
   // A state file that exists but cannot be read is being replaced, so it does not mean stop.
   const owned = () => {
@@ -58,7 +64,7 @@ export async function run(paths, base, log = console.log, readServers = createSe
   const update = () => {
     if (!owned()) return false;
     try {
-      publish(Date.now(), servers, days);
+      publish(Date.now(), servers, saved);
       failing = false;
     } catch (error) {
       if (!failing) log(`Could not publish: ${error.message}`);
@@ -74,12 +80,12 @@ export async function run(paths, base, log = console.log, readServers = createSe
       await sleep(SERVERS_MS, undefined, { ref: false }); // Does not keep the process alive once the bar stops.
     }
   };
-  // This asks T3 Code, which may still be starting. The saved days show until it answers.
+  // This asks T3 Code, which may still be starting. The saved usage shows until it answers.
   const watchUsage = async () => {
     while (owned()) {
       let wait = USAGE_MS;
       try {
-        days = await usage.read();
+        saved = await usage.read();
       } catch {
         wait = USAGE_RETRY_MS;
       }

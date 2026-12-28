@@ -24,37 +24,47 @@ async function t3Usage(paths, since) {
 
 const isDay = (day) => /^\d{4}-\d\d-\d\d$/.test(day);
 
-/** Adds a report's tokens to `days`, a { day: { provider: tokens } } object. The larger number stays. */
-export function addReport(days, report) {
-  const fresh = {};
-  for (const { day, provider, totals } of report.buckets) {
-    // Reasoning tokens are already part of the output.
-    const tokens = totals.uncachedInputTokens + totals.cachedInputTokens + totals.cacheCreationTokens + totals.outputTokens;
-    if (!isDay(day) || !(tokens > 0)) continue;
-    fresh[day] ??= {};
-    fresh[day][provider] = (fresh[day][provider] ?? 0) + tokens;
-  }
-  const merged = { ...days };
-  for (const [day, providers] of Object.entries(fresh)) {
+/** Adds `fresh` to `saved`, both { day: { name: tokens } }. */
+function merge(saved, fresh) {
+  const merged = { ...saved };
+  for (const [day, counts] of Object.entries(fresh)) {
     merged[day] = { ...merged[day] };
-    // Some agents delete old logs, and then a day shrinks or goes missing. It still happened.
-    for (const [provider, tokens] of Object.entries(providers)) merged[day][provider] = Math.max(tokens, merged[day][provider] ?? 0);
+    // Some agents delete old logs, and then a day shrinks or goes missing. It still happened, so the larger number stays.
+    for (const [name, tokens] of Object.entries(counts)) merged[day][name] = Math.max(tokens, merged[day][name] ?? 0);
   }
   return merged;
 }
 
-/** Returns a function that brings the saved days up to date. `days` holds what was saved last time. */
+/** Adds a report's tokens to what was saved: `days` counts them by day and provider, `models` by day and model. */
+export function addReport({ days = {}, models = {} }, report) {
+  const byProvider = {};
+  const byModel = {};
+  const count = (into, day, name, tokens) => {
+    into[day] ??= {};
+    into[day][name] = (into[day][name] ?? 0) + tokens;
+  };
+  for (const { day, provider, model, totals } of report.buckets) {
+    // Reasoning tokens are already part of the output.
+    const tokens = totals.uncachedInputTokens + totals.cachedInputTokens + totals.cacheCreationTokens + totals.outputTokens;
+    if (!isDay(day) || !(tokens > 0)) continue;
+    count(byProvider, day, provider, tokens);
+    count(byModel, day, (model || provider).replace(/-20\d{6}$/, ""), tokens); // Without a release date at the end.
+  }
+  return { days: merge(days, byProvider), models: merge(models, byModel) };
+}
+
+/** Returns a function that brings the saved usage up to date. `saved` holds what was saved last time. */
 export function createUsageReader(paths, fetchReport = t3Usage) {
-  let days = readJson(paths.usage)?.days ?? {};
+  let saved = { days: {}, models: {}, ...readJson(paths.usage) };
   let readAt = 0;
   const read = async (now = Date.now()) => {
     // The whole year once, which takes a few seconds. After that, only the days since the last read.
     const since = dayOf(readAt > 0 ? readAt - DAY_MS : now - WEEKS * 7 * DAY_MS);
-    const next = addReport(days, await fetchReport(paths, since));
-    if (JSON.stringify(next) !== JSON.stringify(days)) writeAtomic(paths.usage, JSON.stringify({ days: next }));
-    days = next;
+    const next = addReport(saved, await fetchReport(paths, since));
+    if (JSON.stringify(next) !== JSON.stringify(saved)) writeAtomic(paths.usage, JSON.stringify(next));
+    saved = next;
     readAt = now;
-    return days;
+    return saved;
   };
-  return { days, read };
+  return { saved, read };
 }

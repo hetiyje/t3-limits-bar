@@ -52,15 +52,18 @@ If the updater stops, the bar and the ports fade after five minutes, so old info
 ## Usage board
 
 Hover the button at the right end of the bar to see the tokens you used each day over the last year, like GitHub's
-contribution graph, with your busiest day and streaks.
+contribution graph, with your busiest day and streaks. Hover a tile for that day's tokens and models.
 
-![Usage board with one tile per day, showing sample data](assets/usage-dark.png)
+![Usage board with one tile per day and a day's models, showing sample data](assets/usage-dark.png)
 
-- Tokens include cached input, as on T3 Code's own Usage page. Open that page for the exact numbers of a day.
+- Tokens include cached input, as on T3 Code's own Usage page.
+- A tile names up to five models and adds up the rest. With many providers and a full year there is less room in the
+  theme, so it names fewer.
+- Days saved by an older version of the add-on, whose logs are gone, show the provider instead of the models.
 - Colours compare your active days with each other: each of the four shades covers about a quarter of them.
 - Days are UTC, because that is how T3 Code's usage command counts them.
 - The numbers update every five minutes and cover this computer only.
-- Some agents delete logs after about a month. The add-on saves each day's total in
+- Some agents delete logs after about a month. The add-on saves each day's totals in
   `~/.t3/limits-bar-usage.json`, so days it has seen stay on the board. `off` keeps that file.
 - The button needs a window at least 720px wide and a T3 Code version with the `t3 usage` command.
 
@@ -115,7 +118,8 @@ No app files are changed, so T3 Code updates do not remove it.
 - It takes the theme slot. To keep a custom theme, build on its file:
   `t3-limits-bar on --base path/to/theme.json`. Built-in themes such as Ocean have no file to build on.
 - CSS cannot handle clicks, so there is no refresh button or account switcher, and a port is not a link.
-  Single tiles cannot show a tooltip either.
+- CSS cannot add elements either, so a tile's tooltip borrows hidden tags from the page's `<head>`. If a T3 Code
+  update leaves fewer of them, the oldest weeks lose their tooltip first.
 - The port sits next to the provider's logo. T3 Code's one-line project rows have no logo, so they show no port.
 - Ports from 49152 up are not shown, because Windows hands those out to programs at random. Neither are 9229 to
   9239, where Node's debugger listens.
