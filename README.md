@@ -3,7 +3,7 @@
 # t3-limits-bar
 
 Your AI provider limits in a status bar at the bottom of T3 Code, like the one in [Orca](https://orca.dev/).
-It can also set up a [compact sidebar](#sidebar).
+It also shows the [dev servers](#dev-servers) each thread is running, and can set up a [two-line sidebar](#sidebar).
 
 ![Status bar with the details card open, showing sample data](assets/bar-dark.png)
 
@@ -15,18 +15,19 @@ It can also set up a [compact sidebar](#sidebar).
 
 ## Install
 
-Needs [T3 Code](https://t3.codes) opened at least once, Node 22 or newer, and Git. In PowerShell:
+Needs [T3 Code](https://t3.codes) opened at least once, Node 22 or newer, and Git. In PowerShell or Command Prompt:
 
 ```powershell
-npm install -g github:hetiyje/t3-limits-bar; t3-limits-bar autostart
+cmd /c "npm install -g --allow-git=all github:hetiyje/t3-limits-bar && t3-limits-bar autostart"
 ```
 
 The bar appears within a few seconds and comes back after every Windows sign-in. Run the same line to update.
+npm 12 and later refuse to install from GitHub without `--allow-git=all`.
 
 To remove it:
 
 ```powershell
-t3-limits-bar off; npm uninstall -g t3-limits-bar
+cmd /c "t3-limits-bar off & npm uninstall -g t3-limits-bar"
 ```
 
 ## Use
@@ -36,19 +37,29 @@ t3-limits-bar on         # show the bar until the next restart
 t3-limits-bar autostart  # show it now and after every Windows sign-in
 t3-limits-bar off        # hide it, restore your previous theme, undo autostart
 t3-limits-bar status     # print the limits in the terminal
-t3-limits-bar sidebar    # set up the compact sidebar
+t3-limits-bar sidebar    # set up the two-line sidebar
 ```
+
+If PowerShell says running scripts is disabled, type `t3-limits-bar.cmd` instead of `t3-limits-bar`.
 
 To drop a provider from the bar, turn it off in T3 Code under **Settings → Providers**.
 
 `autostart` adds `t3-limits-bar.cmd` to your Windows Startup folder. If you move Node, run it again.
 It is Windows only. `on` is untested on macOS and Linux.
 
-If the updater stops, the bar fades after five minutes so old numbers do not look current.
+If the updater stops, the bar and the ports fade after five minutes, so old information does not look current.
+
+## Dev servers
+
+While a thread runs a dev server, its row in the sidebar shows the port: `:5173`, or `:3000 +1` if it runs two.
+Servers started in the thread's terminal and by its agent both count. The port appears within a few seconds and
+goes away when the server stops. Windows only.
 
 ## Sidebar
 
-Optional. Groups threads by project, one short row each, with the provider's logo:
+This optional command groups threads by project. The first line shows the title and time or status.
+The second shows the active terminal icon, dev server port and provider logos. It stays in place when
+the terminal stops. T3 Code shows the current provider and up to two previous providers for that thread.
 
 ```powershell
 t3-limits-bar sidebar
@@ -60,7 +71,7 @@ sidebar back. If that happens, run the command again.
 To set up a new PC with the bar and the sidebar together:
 
 ```powershell
-npm install -g github:hetiyje/t3-limits-bar; t3-limits-bar autostart; t3-limits-bar sidebar
+cmd /c "npm install -g --allow-git=all github:hetiyje/t3-limits-bar && t3-limits-bar autostart && t3-limits-bar sidebar"
 ```
 
 This sets T3 Code's own sidebar options in `~/.t3/userdata/client-settings.json` and keeps everything else in that
@@ -71,12 +82,15 @@ To undo it, turn off **Boring sidebar** in **Settings → Labs** and reset **Sid
 
 ## How it works
 
-T3 Code has no plugin API, so this uses two things it does support:
+T3 Code has no plugin API, so this works from the outside:
 
 1. **Data.** T3 Code already checks limits and caches them in `~/.t3/caches/*.json`. The updater reads
-   those files. It never touches your tokens and makes no network requests.
+   those files, not your tokens, and makes no network requests.
 2. **Display.** T3 Code watches `~/.t3/userdata/themes` and applies theme changes live. The updater
-   publishes a `limits-bar` theme: the stock colours plus CSS that draws the bar.
+   publishes a `limits-bar` theme: the stock colours plus CSS that draws the bar and the ports.
+3. **Dev servers.** Every 5 seconds the updater lists listening ports with `netstat`. For each new program on
+   that list, it reads the command line and environment from memory once, to find the thread id that T3 Code
+   puts there. It keeps only that id.
 
 No app files are changed, so T3 Code updates do not remove it.
 
@@ -84,7 +98,11 @@ No app files are changed, so T3 Code updates do not remove it.
 
 - It takes the theme slot. To keep a custom theme, build on its file:
   `t3-limits-bar on --base path/to/theme.json`. Built-in themes such as Ocean have no file to build on.
-- CSS cannot handle clicks, so there is no refresh button or account switcher.
+- CSS cannot handle clicks, so there is no refresh button or account switcher, and a port is not a link.
+- The port sits next to the provider's logo. T3 Code's one-line project rows have no logo, so they show no port.
+- Ports from 49152 up are not shown, because Windows hands those out to programs at random. Neither are 9229 to
+  9239, where Node's debugger listens.
+- With some agents, a server is only found if a package script such as `npm run dev` started it.
 - Numbers are as fresh as T3 Code's own checks. The card shows when each provider was last checked.
 - `src/stock-theme.json` holds the stock colours measured from T3 Code 0.1.17. A later redesign would need new
   measurements. The one known difference is a slightly dimmer 1px composer outline in dark mode.

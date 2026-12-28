@@ -212,3 +212,51 @@ body:hover:not(:has(> :hover))::before { display: block; }
 }
 ${full}`;
 }
+
+/** The span around a row's provider logo. The label goes before it, so logos stay lined up. */
+const LOGO = 'span[aria-hidden="true"].pointer-events-none.inline-flex';
+
+/**
+ * Labels each thread in the sidebar with the port of its dev server, and how many more it runs.
+ * @param {Map<string, number[]>} servers Ports by thread id.
+ */
+export function renderServers(servers, revision = 0) {
+  if (servers.size === 0) return "";
+  const stale = `t3-servers-stale-${revision}`;
+  const rows = [];
+  const labels = [];
+  for (const [thread, [port, ...more]] of servers) {
+    const row = `[data-thread-item$=${str(`:${thread}`)}]`;
+    const label = more.length > 0 ? `:${port} +${more.length}` : `:${port}`;
+    rows.push(row);
+    labels.push(`${row} ${LOGO}::before { content: ${str(label)}; }`);
+  }
+  // Only compact folder rows have the logo on their single line.
+  return `[data-thread-item] ${LOGO}::before {
+  margin-inline-end: 6px; color: #0d9488; font-size: .75rem; font-variant-numeric: tabular-nums; animation: ${stale} 1s 300s forwards;
+}
+.dark [data-thread-item] ${LOGO}::before { color: #5eead4; }
+${labels.join("\n")}
+:is(${rows.join(", ")}) [data-testid="sidebar-row-folder"]:has(> :only-child > ${LOGO}) {
+  container-type: inline-size;
+  @container (width < 18rem) {
+    /* Make the indent a spacer that can shrink once the title reaches its minimum. */
+    > div { margin-inline-start: -2.25rem; gap: .25rem; }
+    > div::before { content: ""; width: 2rem; }
+    ${LOGO}::before { margin-inline-end: 0; }
+    /* Give the time slot the space taken from its gap so the logos stay aligned. */
+    .min-w-8 { min-width: 2.375rem; }
+  }
+  @container (width < 14rem) {
+    /* Keep just the status icon, like outline rows. */
+    .min-w-8 .font-medium { font-size: 0; gap: 0; }
+  }
+  @container (width < 12rem) {
+    > div > button { margin-inline: -.125rem; }
+    ${LOGO}::before { font-size: .625rem; }
+    .min-w-8 button { padding-inline: .375rem; }
+  }
+}
+@keyframes ${stale} { to { opacity: 0; } }
+`;
+}

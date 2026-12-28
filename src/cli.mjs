@@ -17,7 +17,7 @@ const USAGE = `t3-limits-bar <command>
   on       Show the bar: publish the theme, select it, start the updater
   off      Hide the bar: restore your previous theme, stop the updater, undo autostart
   autostart  Show the bar now and after every Windows sign-in
-  sidebar  Group threads by project, one short row each, with provider logos
+  sidebar  Group threads by project, with terminals, ports and provider logos below titles
   run      Run the updater in this terminal
   status   Print the limits the bar would show
 

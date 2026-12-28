@@ -1,17 +1,18 @@
-// The sidebar half of the setup: threads grouped by project, one short row each, with the provider's logo.
+// Group threads by project, with activity and provider history below each title.
 import fs from "node:fs";
 import { readJson } from "./paths.mjs";
 import { writeAtomic } from "./theme.mjs";
 
-// Grouped rows only draw the logo in two-line mode. The other lines stay empty, so each row is still one line.
+// Without keep, T3 moves the logos (and any port label) up to the title when the terminal stops.
 const SIDEBAR = {
   boringSidebarEnabled: true,
   boringSidebarMultilineRows: true,
   sidebarRowLayout: {
-    top: ["projectIcon", "title:truncate", "agents", "time"],
+    top: ["projectIcon", "title:truncate", "time"],
     middle: [],
-    bottom: [],
-    hidden: ["projectName", "environment:wide", "branch:wide", "terminals", "subagents", "pullRequest", "issues"],
+    bottom: ["terminals", "agents"],
+    keep: ["middle", "bottom"],
+    hidden: ["projectName", "environment:wide", "branch:wide", "subagents", "pullRequest", "issues"],
   },
 };
 

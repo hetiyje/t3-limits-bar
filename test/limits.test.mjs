@@ -113,13 +113,17 @@ test("publishes on change or each minute, not every tick", (t) => {
   assert.equal(publish(NOW + 4_000), true);
   assert.equal(publish(NOW + 6_000), false);
   assert.equal(publish(NOW + 64_000), true);
+  const servers = new Map([["thread", [5173]]]);
+  assert.equal(publish(NOW + 66_000, servers), true);
+  assert.equal(publish(NOW + 68_000, servers), false);
   assert.deepEqual(fs.readdirSync(paths.themes), ["limits-bar.json"]);
 });
 
-test("the updater stops when its state file is taken away", { timeout: 8_000 }, async (t) => {
+test("the updater draws the bar and stops with its state file, even while the search for servers hangs", { timeout: 8_000 }, async (t) => {
   const paths = tempHome(t);
   fs.writeFileSync(path.join(paths.caches, "codex.json"), JSON.stringify(snapshot()));
-  const done = run(paths, base, () => {});
+  const done = run(paths, base, () => {}, () => new Promise(() => {}));
+  assert.deepEqual(fs.readdirSync(paths.themes), ["limits-bar.json"]);
   fs.writeFileSync(paths.state, "{}");
   await done;
 });
@@ -181,6 +185,11 @@ test("the sidebar command changes only the sidebar settings", (t) => {
   };
   const sidebar = apply();
   assert.equal(sidebar.boringSidebarEnabled, true);
+  assert.equal(sidebar.boringSidebarMultilineRows, true);
+  assert.deepEqual(sidebar.sidebarRowLayout.top, ["projectIcon", "title:truncate", "time"]);
+  assert.deepEqual(sidebar.sidebarRowLayout.middle, []);
+  assert.deepEqual(sidebar.sidebarRowLayout.bottom, ["terminals", "agents"]);
+  assert.ok(sidebar.sidebarRowLayout.keep.includes("bottom"));
   assert.equal(sidebar.sidebarRowLayoutSetAt, "2026-12-22T18:00:00.000Z");
   const own = { fontSizeInterface: 16, favorites: [{ model: "a" }] };
   assert.deepEqual(apply({ ...own, boringSidebarEnabled: false, sidebarRowLayout: { top: ["time"] } }), { ...own, ...sidebar });
